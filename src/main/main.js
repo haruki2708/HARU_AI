@@ -302,7 +302,7 @@ async function listFiles(cwd) {
 
 // ---------- IPC ----------
 ipcMain.handle('init', () => ({ settings: publicSettings(), threads: [...threads.values()].map(summary), shared: publicShared() }));
-function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui, prices: settings.prices || {}, currency: settings.currency || { code: 'USD', rate: 26000 } }; }
+function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui, planLabels: settings.planLabels || {}, prices: settings.prices || {}, currency: settings.currency || { code: 'USD', rate: 26000 } }; }
 ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
 ipcMain.handle('thread:create', (_e, opts) => summary(createThread(opts)));
 function createThread(opts) {
@@ -563,6 +563,7 @@ ipcMain.handle('settings:ui', (_e, patch) => {
   if (patch.lang) { settings.lang = patch.lang === 'en' ? 'en' : 'vi'; I18n.setLang(settings.lang); }
   if (patch.bg) settings.bg = Object.assign({}, settings.bg, patch.bg);
   if (patch.ui) settings.ui = Object.assign({}, settings.ui, patch.ui);
+  if (patch.planLabels) settings.planLabels = Object.assign({}, settings.planLabels, patch.planLabels);
   saveSettings();
   return publicSettings();
 });

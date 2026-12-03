@@ -468,7 +468,11 @@
     "{0} ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.": "{0} writes a short note of what is done, what is left and the decisions, then the thread switches by itself. Uses very little of the limit.",
     "hoặc chuyển ngay:": "or switch now:",
     "Đang nhờ {0} ghi bàn giao; xong sẽ tự chuyển sang {1}.": "{0} is writing the handoff; the thread switches to {1} when it is done.",
-    "HARU AI đã nhờ {0} viết bản bàn giao bên dưới; yêu cầu đó không dành cho bạn.": "HARU AI asked {0} to write the handoff below; that request is not meant for you."
+    "HARU AI đã nhờ {0} viết bản bàn giao bên dưới; yêu cầu đó không dành cho bạn.": "HARU AI asked {0} to write the handoff below; that request is not meant for you.",
+    "Gói tài khoản: {0} (công cụ tự báo)": "Plan: {0} (reported by the tool)",
+    "Gói tài khoản (tự ghi, ví dụ Ultra 20x), hiện cạnh tên công cụ": "Plan (type it, e.g. Ultra 20x), shown next to the tool's name",
+    "Tên gói hiện cạnh tên công cụ ở trang Mức dùng. Công cụ nào tự báo gói thì dùng tên nó báo.": "The plan name shown next to the tool on the Usage page. A plan the tool reports itself is used instead.",
+    "Đã lưu tên gói.": "Plan name saved."
   };
   let lang = 'vi';
   function setLang(l) { lang = l === 'en' ? 'en' : 'vi'; }

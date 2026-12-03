@@ -597,12 +597,15 @@ async function send() {
 
 // ---------- usage bar above the composer ----------
 function shortLabel(label) { return String(label).replace(/\s*\(.*\)\s*/, '').replace(tr('Phiên hiện tại'), tr('Phiên')).replace(tr('Cả tuần'), tr('Tuần')).replace(tr('Giới hạn') + ' ', ''); }
+// The plan a tool reports (Claude Max, Codex Plus…), or else the one the owner typed in Settings → Accounts
+// (Antigravity does not report its plan).
+function planOf(e) { const u = (S.shared.usage || {})[e] || {}; return u.plan || String(((S.settings || {}).planLabels || {})[e] || '').trim(); }
 function renderUsage() {
   const bar = $('usageBar'); bar.textContent = '';
   const e = S.current && S.current.engine;
   const u = e && (S.shared.usage || {})[e];
   if (!u || !u.rows || !u.rows.length) { bar.classList.add('hidden'); return; }
-  bar.append(el('span', '', ENGINE_NAME[e] + (u.plan ? ' ' + u.plan : '')));
+  bar.append(el('span', '', ENGINE_NAME[e] + (planOf(e) ? ' ' + planOf(e) : '')));
   for (const row of u.rows) {
     const s = el('span', row.severity === 'normal' ? '' : row.severity, shortLabel(row.label) + ' ' + row.used + '%');
     s.title = row.label + (row.resetsAt ? ' · ' + fmtReset(row.resetsAt) : '');

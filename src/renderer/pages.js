@@ -95,7 +95,7 @@ function renderUsagePage(box) {
     const sec = el('div', 'usage-sec glass');
     const h = el('div', 'uh');
     h.append(el('h3', '', ENGINE_NAME[e]));
-    if (u && u.plan) h.append(el('span', 'plan-tag', u.plan));
+    if (planOf(e)) h.append(el('span', 'plan-tag', planOf(e)));
     h.append(el('span', 'grow'));
     if (usageLoading.has(e)) h.append(el('span', 'when', tr('Đang đọc…')));
     else if (u && u.at) h.append(el('span', 'when', tr('Cập nhật {0}', ago(u.at))));
@@ -399,6 +399,13 @@ function renderSettings() {
     const inp = el('input'); inp.value = p[e] || ''; inp.placeholder = tr('Đường dẫn tới {0}', e === 'codex' ? 'codex.js / codex.exe' : e + '.exe');
     inp.onchange = async () => { S.settings = await desk.invoke('settings:paths', { [e]: inp.value.trim() }); toast(tr('Đã lưu đường dẫn.')); };
     box.append(inp);
+    // The plan name, for a tool that does not report it (Antigravity); a reported one wins.
+    const reported = ((S.shared.usage || {})[e] || {}).plan || '';
+    const pl = el('input', 'plan-input'); pl.value = ((S.settings.planLabels || {})[e]) || '';
+    pl.placeholder = reported ? tr('Gói tài khoản: {0} (công cụ tự báo)', reported) : tr('Gói tài khoản (tự ghi, ví dụ Ultra 20x), hiện cạnh tên công cụ');
+    pl.title = tr('Tên gói hiện cạnh tên công cụ ở trang Mức dùng. Công cụ nào tự báo gói thì dùng tên nó báo.');
+    pl.onchange = async () => { S.settings = await desk.invoke('settings:ui', { planLabels: { [e]: pl.value.trim() } }); toast(tr('Đã lưu tên gói.')); renderUsage(); };
+    box.append(pl);
     body.append(box);
   }
   const det = el('button', 'btn', tr('Dò lại đường dẫn tự động')); det.onclick = async () => { S.settings = await desk.invoke('settings:detect'); renderSettings(); };
