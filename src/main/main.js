@@ -3,7 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage } 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
 const Reduce = require('../shared/reduce');
 const { detect } = require('./paths');
 const { ClaudeEngine, CLAUDE_FALLBACK_MODELS } = require('./engines/claude');
@@ -178,6 +178,85 @@ function openTerminal(engine, kind) {
   return true;
 }
 
+
+// ---------- "!" shell commands ----------
+// Codex runs them itself (thread/shellCommand, so the output is in its context). For Claude and Antigravity AI Desk
+// runs them in the thread's folder with PowerShell and hands the output to the model at the start of the next message.
+const PWSH = ['C:/Program Files/PowerShell/7/pwsh.exe'].find((p) => fs.existsSync(p)) || 'powershell.exe';
+const SHELL_TIMEOUT = 5 * 60 * 1000;
+const shells = new Map(); // thread id -> child process
+async function runShell(t, command) {
+  const start = Date.now();
+  onEvent(t, { t: 'user', text: '!' + command, files: [], at: start });
+  if (t.engine === 'codex') {
+    try { await engineFor(t).shell(command); } catch (e) { onEvent(t, { t: 'error', message: 'Codex: ' + e.message }); }
+    return;
+  }
+  const id = 'sh-' + start;
+  onEvent(t, { t: 'tool', id, kind: 'cmd', title: '!' + command, detail: command + '\n(trong ' + t.cwd + ')' });
+  onEvent(t, { t: 'status', state: 'running' });
+  // -EncodedCommand (UTF-16LE base64): no quoting, and Vietnamese survives.
+  const script = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8\n' + command;
+  const child = spawn(PWSH, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { cwd: t.cwd, windowsHide: true });
+  shells.set(t.id, child);
+  let out = '';
+  const add = (d) => { const s = d.toString('utf8'); out += s; onEvent(t, { t: 'tool_update', id, append: s }); };
+  child.stdout.on('data', add); child.stderr.on('data', add);
+  const timer = setTimeout(() => child.kill(), SHELL_TIMEOUT);
+  child.on('error', (e) => add('\n' + e.message));
+  child.on('close', (code) => {
+    clearTimeout(timer); shells.delete(t.id);
+    onEvent(t, { t: 'tool_update', id, status: code === 0 ? 'done' : 'error' });
+    t.pendingShell = (t.pendingShell || []).concat([{ command, code, output: out.length > 8000 ? '…' + out.slice(-8000) : out }]);
+    onEvent(t, { t: 'turn_done', ms: Date.now() - start, usage: 'mã thoát ' + code });
+    onEvent(t, { t: 'status', state: 'idle' });
+    saveThread(t, true);
+  });
+}
+// Output of "!" commands not yet seen by the model, put in front of the next message.
+function withShellContext(t, text) {
+  if (!t.pendingShell || !t.pendingShell.length) return text;
+  const block = t.pendingShell.map((s) => '$ ' + s.command + '\n' + (s.output || '').trim() + '\n(mã thoát ' + s.code + ')').join('\n\n');
+  t.pendingShell = [];
+  return '[Lệnh tôi vừa tự chạy trong thư mục làm việc, để bạn biết kết quả]\n' + block + '\n[Hết]\n\n' + text;
+}
+
+// ---------- "@" file mentions ----------
+// git ls-files in a repository (fast, respects .gitignore); otherwise a capped walk that skips heavy folders.
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'build', 'dist', '.godot', '.cache', '.npm-cache', '__pycache__', '.venv', 'venv', '.next', 'out']);
+const FILE_CAP = 30000;
+const fileCache = new Map(); // cwd -> { at, list }
+function gitFiles(cwd) {
+  return new Promise((resolve) => {
+    execFile('git', ['-C', cwd, 'ls-files', '-co', '--exclude-standard'], { windowsHide: true, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8', timeout: 20000 }, (err, stdout) => {
+      if (err) return resolve(null);
+      resolve(stdout.split(/\r?\n/).filter(Boolean).slice(0, FILE_CAP));
+    });
+  });
+}
+async function walkFiles(root) {
+  const out = []; const queue = [['', 0]];
+  while (queue.length && out.length < FILE_CAP) {
+    const [rel, depth] = queue.shift();
+    let entries; try { entries = await fs.promises.readdir(path.join(root, rel), { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.') && depth < 10) queue.push([r, depth + 1]); }
+      else out.push(r);
+      if (out.length >= FILE_CAP) break;
+    }
+  }
+  return out;
+}
+async function listFiles(cwd) {
+  const c = fileCache.get(cwd);
+  if (c && Date.now() - c.at < 60000) return c.list;
+  const g = await gitFiles(cwd); // empty when the folder is ignored by its repository
+  const list = g && g.length ? g : await walkFiles(cwd);
+  fileCache.set(cwd, { at: Date.now(), list });
+  return list;
+}
+
 // ---------- IPC ----------
 ipcMain.handle('init', () => ({ settings: publicSettings(), threads: [...threads.values()].map(summary), shared: publicShared() }));
 function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults }; }
@@ -210,16 +289,20 @@ ipcMain.handle('thread:delete', (_e, id) => {
   try { fs.unlinkSync(threadFile(id)); } catch {}
   return true;
 });
-ipcMain.handle('send', (_e, id, msg) => {
-  const t = threads.get(id); if (!t) return false;
+ipcMain.handle('send', (_e, id, msg) => sendMessage(threads.get(id), msg));
+function sendMessage(t, msg) {
+  if (!t) return false;
   const text = String(msg.text || '').trim(); const files = (msg.files || []).filter((f) => fs.existsSync(f));
   if (!text && !files.length) return false;
   if (!t.title) { t.title = text.split('\n')[0].slice(0, 70) || 'Luồng mới'; send('thread:meta', summary(t)); }
   onEvent(t, { t: 'user', text, files, at: Date.now() });
-  Promise.resolve().then(() => engineFor(t).send({ text, files })).catch((err) => onEvent(t, { t: 'error', message: String(err && err.message || err) }));
+  const toModel = withShellContext(t, text);
+  Promise.resolve().then(() => engineFor(t).send({ text: toModel, files })).catch((err) => onEvent(t, { t: 'error', message: String(err && err.message || err) }));
   return true;
-});
-ipcMain.handle('stop', (_e, id) => { const e = engines.get(id); if (e) e.interrupt(); return true; });
+}
+ipcMain.handle('stop', (_e, id) => { const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
+ipcMain.handle('shell', (_e, id, command) => { const t = threads.get(id); if (!t || !String(command || '').trim()) return false; runShell(t, String(command).trim()); return true; });
+ipcMain.handle('files:list', (_e, cwd) => (cwd && fs.existsSync(cwd) ? listFiles(cwd) : []));
 ipcMain.handle('answer', (_e, id, reqId, optionId) => { const e = engines.get(id); if (e) e.answer(reqId, optionId); return true; });
 ipcMain.handle('folder:pick', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: 'Chọn thư mục dự án' });
@@ -305,9 +388,7 @@ async function autosend(file) {
     }
     if (ev.t === 'turn_done') { await shoot('selftest_done.png'); onEventHook = orig; setTimeout(() => app.quit(), 500); }
   };
-  if (!t.title) t.title = job.text.split('\n')[0].slice(0, 70);
-  onEvent(t, { t: 'user', text: job.text, files: job.files || [], at: Date.now() });
-  engineFor(t).send({ text: job.text, files: job.files || [] });
+  sendMessage(t, { text: job.text, files: job.files || [] });
   // job.stopAfter: press Stop after this many ms (tests interrupting a running turn).
   if (job.stopAfter) setTimeout(() => engines.get(t.id).interrupt(), job.stopAfter);
 }

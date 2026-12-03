@@ -367,6 +367,8 @@ async function send() {
   const t = S.current; if (!t) return;
   const text = $('input').value.trim();
   if (text.startsWith('/') && !S.files.length && runAppCommand(text)) return;
+  const shell = /^!\s*(\S[\s\S]*)$/.exec(text);
+  if (shell && summaryOf() && summaryOf().state === 'running') return toast('Đợi việc đang chạy xong rồi hãy chạy lệnh !');
   const sum = summaryOf();
   if (!text && !S.files.length) { if (sum && sum.state === 'running') desk.invoke('stop', t.id); return; }
   if (t.draft) {
@@ -379,6 +381,7 @@ async function send() {
     S.current = await desk.invoke('thread:get', created.id);
     renderThread(); syncComposer(); renderSidebar();
   }
+  if (shell) { $('input').value = ''; autosize(); updateSlash(); return desk.invoke('shell', S.current.id, shell[1]); }
   const files = S.files.slice();
   $('input').value = ''; S.files = []; renderChips(); autosize();
   await desk.invoke('send', S.current.id, { text, files });
@@ -529,7 +532,7 @@ const APP_COMMANDS = [
   { name: 'terminal', description: 'Mở công cụ đang dùng trong terminal', run: () => desk.invoke('terminal', S.current.engine, 'shell') },
   { name: 'help', description: 'Xem tất cả lệnh /', run: () => openSettings('commands') },
 ];
-const SRC_NAME = { app: 'AI Desk', claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex' };
+const SRC_NAME = { app: 'AI Desk', claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex', file: 'file' };
 function commandsFor(engine) {
   const own = new Set(APP_COMMANDS.map((c) => c.name));
   const list = APP_COMMANDS.map((c) => Object.assign({ src: 'app' }, c));
@@ -537,9 +540,48 @@ function commandsFor(engine) {
   return list;
 }
 const slash = { items: [], index: 0, open: false };
+// "@" before the caret: file list of the thread's folder.
+let fileIndex = { cwd: '', list: [], loading: false };
+function updateAt(box) {
+  const input = $('input');
+  const before = input.value.slice(0, input.selectionStart);
+  const m = /(^|\s)@([^\s@]*)$/.exec(before);
+  if (!m || !S.current || !S.current.cwd) return false;
+  if (fileIndex.cwd !== S.current.cwd) {
+    fileIndex = { cwd: S.current.cwd, list: [], loading: true };
+    desk.invoke('files:list', S.current.cwd).then((list) => { if (fileIndex.cwd === S.current.cwd) { fileIndex.list = list || []; fileIndex.loading = false; updateSlash(); } });
+  }
+  const q = m[2].toLowerCase().replace(/\\/g, '/');
+  const scored = [];
+  for (const f of fileIndex.list) {
+    const lf = f.toLowerCase(); const name = lf.slice(lf.lastIndexOf('/') + 1);
+    const s = !q ? 2 : name.startsWith(q) ? 0 : name.includes(q) ? 1 : lf.includes(q) ? 2 : -1;
+    if (s >= 0) scored.push([s, f]);
+    if (scored.length > 4000) break;
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1].length - b[1].length);
+  slash.items = scored.slice(0, 60).map(([, f]) => ({ file: f, name: f, description: '', src: 'file' }));
+  slash.index = Math.min(slash.index, Math.max(0, slash.items.length - 1));
+  slash.at = { start: before.length - m[2].length - 1, end: input.selectionStart };
+  box.textContent = '';
+  if (!slash.items.length) box.append(el('div', 'empty', fileIndex.loading ? 'Đang đọc danh sách file…' : 'Không có file khớp.'));
+  slash.items.forEach((c, i) => {
+    const row = el('div', 'cmd' + (i === slash.index ? ' on' : ''));
+    const cut = c.file.lastIndexOf('/');
+    const n = el('span', 'cn', c.file.slice(cut + 1)); row.append(n, el('span', 'cs', 'file'), el('span', 'cd', cut > 0 ? c.file.slice(0, cut) : '(thư mục gốc)'));
+    row.title = c.file;
+    row.onmousedown = (e) => { e.preventDefault(); chooseSlash(c); };
+    box.append(row);
+  });
+  box.classList.remove('hidden'); slash.open = true;
+  const on = box.querySelector('.cmd.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  return true;
+}
 function updateSlash() {
   const box = $('slash');
   const v = $('input').value;
+  $('composer').classList.toggle('shellmode', /^!/.test(v));
+  if (updateAt(box)) return;
   const m = /^\/(\S*)$/.exec(v);
   if (!m || !S.current) { box.classList.add('hidden'); slash.open = false; return; }
   const q = m[1].toLowerCase();
@@ -567,6 +609,12 @@ function updateSlash() {
 }
 function chooseSlash(c) {
   const input = $('input');
+  if (c.file) {
+    const v = input.value; const ins = '@' + c.file + ' ';
+    input.value = v.slice(0, slash.at.start) + ins + v.slice(slash.at.end);
+    const pos = slash.at.start + ins.length; input.setSelectionRange(pos, pos);
+    $('slash').classList.add('hidden'); slash.open = false; input.focus(); autosize(); return;
+  }
   if (c.hint) { input.value = '/' + c.name + ' '; updateSlash(); input.focus(); autosize(); return; }
   input.value = '/' + c.name; $('slash').classList.add('hidden'); slash.open = false; send();
 }
@@ -644,6 +692,7 @@ function wire() {
   $('attachBtn').onclick = async () => addFiles(await desk.invoke('files:pick'));
   const input = $('input');
   input.oninput = () => { autosize(); updateRunState(); updateSlash(); };
+  input.onclick = () => updateSlash();
   input.onblur = () => setTimeout(() => { $('slash').classList.add('hidden'); slash.open = false; }, 150);
   input.onkeydown = (e) => {
     if (!e.isComposing && slashKey(e)) return;
@@ -698,4 +747,5 @@ function wire() {
   if (open === 'usage') openSettings('usage');
   if (open === 'commands') openSettings('commands');
   if (open === 'slash') { $('input').value = '/'; updateSlash(); }
+  if (open === 'at') { newDraft('D:/AI_DESK'); $('input').value = 'xem @main'; $('input').focus(); $('input').setSelectionRange(9, 9); updateSlash(); setTimeout(updateSlash, 1500); }
 })();

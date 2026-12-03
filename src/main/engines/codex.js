@@ -115,6 +115,11 @@ class CodexEngine {
       this.emit({ t: 'status', state: 'idle' });
     }
   }
+  // A "!" command: Codex runs it in the thread and keeps the output in its context.
+  async shell(command) {
+    const threadId = await this._thread();
+    await this.hub.rpc.request('thread/shellCommand', { threadId, command, timeoutMs: 5 * 60 * 1000 });
+  }
   interrupt() { if (this.busy && this.turnId && this.hub.rpc) this.hub.rpc.request('turn/interrupt', { threadId: this.thread.engineSession, turnId: this.turnId }).catch(() => {}); }
   answer(reqId, optionId) {
     const id = this.permissions.get(reqId);
