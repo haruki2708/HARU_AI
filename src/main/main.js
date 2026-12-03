@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage } 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const os = require('node:os');
 const { spawn, execFile } = require('node:child_process');
 const Reduce = require('../shared/reduce');
 const I18n = require('../shared/i18n');
@@ -158,6 +159,7 @@ function onEvent(t, ev) {
   if (ev.t === 'turn_done') { t.attention = false; notify(t, ev.error ? T('Dừng: {0}', ev.error.slice(0, 120)) : T('Xong.')); saveThread(t, true); }
   else saveThread(t);
   if (ev.t === 'permission' || ev.t === 'permission_done' || ev.t === 'turn_done') send('thread:meta', summary(t));
+  if (ev.t === 'turn_done' && t.switchAfterTurn) { const to = t.switchAfterTurn; delete t.switchAfterTurn; setTimeout(() => finishHandoffSwitch(t, to), 200); }
 }
 function notify(t, body) {
   if (BrowserWindow.getFocusedWindow()) return;
@@ -386,6 +388,8 @@ function handoffFor(t) {
   if (!missed.length) return null;
   const who = (it) => ENGINE_TITLE[it.eng || t.firstEngine] || T('Trợ lý');
   const blocks = missed.map((it) => {
+    // The note request is HARU AI's, not the user's: the new tool must not take its 'do no more work' as an order.
+    if (it.k === 'user' && /^\[HARU AI\]/.test(it.text || '')) return '(' + T('HARU AI đã nhờ {0} viết bản bàn giao bên dưới; yêu cầu đó không dành cho bạn.', who(it)) + ')';
     if (it.k === 'user') return '### ' + T('Người dùng') + '\n' + (it.shell ? '! ' : '') + (it.text || '') + (it.files && it.files.length ? '\n(' + T('kèm file: {0}', it.files.join(', ')) + ')' : '');
     if (it.k === 'text') return '### ' + who(it) + '\n' + (it.text || '');
     if (it.k === 'err') return '(' + T('Lỗi: {0}', String(it.text || it.message || '').slice(0, 300)) + ')';
@@ -403,10 +407,50 @@ function handoffFor(t) {
     body = head + '\n\n(' + T('… lược bớt {0} mục ở giữa …', blocks.length - 1 - tail.length) + ')\n\n' + tail.join('\n\n');
   }
   const before = [...new Set(missed.map((it) => ENGINE_TITLE[it.eng || t.firstEngine]).filter((x) => x && x !== ENGINE_TITLE[t.engine]))].join(', ') || T('công cụ khác');
-  const text = T('[HARU AI · bàn giao] Phần trước của cuộc trò chuyện này do {0} làm, trong cùng thư mục làm việc. Người dùng đã chuyển sang bạn ({1}) để làm tiếp. Dưới đây là phần bạn chưa thấy. Các file đã tạo hoặc sửa vẫn nằm trên đĩa: hãy xem lại trạng thái hiện tại của file (ví dụ git status, git diff) trước khi sửa tiếp, vì lượt cuối có thể đã dừng giữa chừng. Nếu thư mục có file hướng dẫn mà bạn không tự đọc (CLAUDE.md, AGENTS.md, GEMINI.md), hãy đọc trước. Trả lời bằng ngôn ngữ của người dùng.', before, ENGINE_TITLE[t.engine])
+  const text = T('[HARU AI · bàn giao] Phần trước của cuộc trò chuyện này do {0} làm, trong cùng thư mục làm việc. Người dùng đã chuyển sang bạn ({1}) để làm tiếp. Dưới đây là phần bạn chưa thấy. Các file đã tạo hoặc sửa vẫn nằm trên đĩa: hãy xem lại trạng thái hiện tại của file (ví dụ git status, git diff) trước khi sửa tiếp, vì lượt cuối có thể đã dừng giữa chừng. Trả lời bằng ngôn ngữ của người dùng.', before, ENGINE_TITLE[t.engine]) + projectNotes(t)
     + '\n<previous_conversation>\n' + body + '\n</previous_conversation>\n\n' + T('Tin nhắn mới của người dùng:') + '\n';
   return { text, count: missed.length };
 }
+// What the new tool should read that it does not load by itself: the folder's instruction files for the other tools,
+// and, for Codex and Antigravity, Claude Code's own memory for this project (it lives outside the folder).
+const AUTO_LOADS = { claude: ['CLAUDE.md', 'CLAUDE.local.md'], codex: ['AGENTS.md'], agy: ['AGENTS.md', 'GEMINI.md'] };
+function projectNotes(t) {
+  let out = '';
+  const own = AUTO_LOADS[t.engine] || [];
+  const files = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md'].filter((f) => !own.includes(f) && fs.existsSync(path.join(t.cwd || '', f)));
+  if (files.length) out += ' ' + T('Thư mục có file hướng dẫn mà bạn không tự đọc: {0}. Hãy đọc trước khi làm.', files.join(', '));
+  if (t.engine !== 'claude' && t.cwd) {
+    const home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+    const dir = path.join(home, 'projects', t.cwd.replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+    let index = '';
+    try { index = fs.readFileSync(path.join(dir, 'MEMORY.md'), 'utf8').trim(); } catch {}
+    if (index) {
+      out += ' ' + T('Claude Code có ghi nhớ riêng cho dự án này, nằm ngoài thư mục làm việc. Mục lục ở dưới; từng ghi nhớ là một file trong {0}, đọc file nào liên quan tới việc đang làm.', dir);
+      out += '\n<claude_memory_index>\n' + index.slice(0, 8000) + (index.length > 8000 ? '\n…' : '') + '\n</claude_memory_index>';
+    }
+  }
+  return out;
+}
+// 'Write a handoff, then switch': the current tool (still under its limit) writes a short status note as a normal turn;
+// when that turn ends the thread switches, and the note travels with the conversation.
+function handoffSwitch(t, engine) {
+  if (!t || !ENGINE_TITLE[engine] || engine === t.engine) return { error: 'bad request' };
+  const e = engines.get(t.id);
+  if (t.state === 'running' || (e && e.busy)) return { error: T('Đợi lượt đang chạy xong (hoặc bấm dừng) rồi hãy đổi công cụ.') };
+  t.switchAfterTurn = engine;
+  sendMessage(t, { text: T('[HARU AI] Bạn sắp hết hạn mức nên luồng này sẽ được chuyển sang {0}. Đừng làm thêm việc gì và đừng dùng công cụ. Viết một bản bàn giao ngắn (khoảng 300 từ) cho {0}: 1) mục tiêu của người dùng; 2) những gì đã xong; 3) việc còn lại, theo thứ tự; 4) các quyết định và ràng buộc quan trọng; 5) file đang sửa dở hoặc cần chú ý; 6) điều cần tránh, lỗi đã gặp.', ENGINE_TITLE[engine]), files: [] });
+  return { ok: true };
+}
+async function finishHandoffSwitch(t, engine) {
+  // The engine reports itself idle a moment after the turn ends.
+  for (let i = 0; i < 40; i++) {
+    const r = switchThreadEngine(t.id, engine);
+    if (!r.error) return;
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  onEvent(t, { t: 'notice', message: T('Chưa chuyển được sang {0}. Hãy đổi ô công cụ bên dưới.', ENGINE_TITLE[engine]) });
+}
+ipcMain.handle('thread:handoffSwitch', (_e, id, engine) => handoffSwitch(threads.get(id), engine));
 function switchThreadEngine(id, engine) {
   const t = threads.get(id);
   if (!t || !ENGINE_TITLE[engine]) return { error: 'bad request' };
@@ -437,7 +481,7 @@ function switchThreadEngine(id, engine) {
   return { summary: summary(t) };
 }
 ipcMain.handle('thread:switchEngine', (_e, id, engine) => switchThreadEngine(id, engine));
-ipcMain.handle('stop', (_e, id) => { const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
+ipcMain.handle('stop', (_e, id) => { const st = threads.get(id); if (st) delete st.switchAfterTurn; const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
 ipcMain.handle('shell', (_e, id, command) => { const t = threads.get(id); if (!t || !String(command || '').trim()) return false; runShell(t, String(command).trim()); return true; });
 // Sessions of this folder started outside HARU AI, newest first; inDesk names the HARU AI thread that already has one.
 ipcMain.handle('sessions:list', async (_e, cwd) => {
@@ -711,11 +755,19 @@ async function autosend(file) {
         report.windowSolo = await w.webContents.executeJavaScript('document.body.classList.contains("solo")');
         try { fs.writeFileSync(path.join(outDir, 'selftest_window.png'), await capturePng(w.webContents)); } catch {}
       }
-      if (job.rewind || job.fork || job.window) fs.writeFileSync(path.join(outDir, 'selftest_report.json'), JSON.stringify(report, null, 1));
+      if (job.handoffTo) {
+        onEventHook = null;
+        for (let i = 0; i < 60 && t.engine !== job.handoffTo; i++) await new Promise((r) => setTimeout(r, 250));
+        report.switched = t.engine;
+        if (job.model2) t.model = job.model2;
+        if (job.after) await new Promise((resolve) => { onEventHook = (th, e2) => { if (th.id === t.id && e2.t === 'turn_done') resolve(); }; sendMessage(t, { text: job.after, files: [] }); setTimeout(resolve, 240000); });
+        report.sent = (t.items.filter((x) => x.k === 'user').pop() || {}).handoff;
+      }
+      if (job.rewind || job.fork || job.window || job.handoffTo) fs.writeFileSync(path.join(outDir, 'selftest_report.json'), JSON.stringify(report, null, 1));
       onEventHook = orig; setTimeout(() => app.quit(), 500);
     }
   };
-  sendMessage(t, { text: job.text, files: job.files || [] });
+  if (job.handoffTo) handoffSwitch(t, job.handoffTo); else sendMessage(t, { text: job.text, files: job.files || [] });
   // job.stopAfter: press Stop after this many ms (tests interrupting a running turn).
   if (job.stopAfter) setTimeout(() => engines.get(t.id).interrupt(), job.stopAfter);
 }

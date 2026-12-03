@@ -444,7 +444,7 @@
     "hỏi người dùng": "asked the user",
     "… lược bớt {0} mục ở giữa …": "… {0} items in the middle left out …",
     "công cụ khác": "another tool",
-    "[HARU AI · bàn giao] Phần trước của cuộc trò chuyện này do {0} làm, trong cùng thư mục làm việc. Người dùng đã chuyển sang bạn ({1}) để làm tiếp. Dưới đây là phần bạn chưa thấy. Các file đã tạo hoặc sửa vẫn nằm trên đĩa: hãy xem lại trạng thái hiện tại của file (ví dụ git status, git diff) trước khi sửa tiếp, vì lượt cuối có thể đã dừng giữa chừng. Nếu thư mục có file hướng dẫn mà bạn không tự đọc (CLAUDE.md, AGENTS.md, GEMINI.md), hãy đọc trước. Trả lời bằng ngôn ngữ của người dùng.": "[HARU AI · handoff] The earlier part of this conversation was done by {0}, in the same working folder. The user has switched to you ({1}) to carry on. Below is the part you have not seen. The files created or changed are still on disk: check their current state (for example git status, git diff) before changing more, because the last turn may have stopped halfway. If the folder has an instructions file you do not load yourself (CLAUDE.md, AGENTS.md, GEMINI.md), read it first. Reply in the user's language.",
+    "[HARU AI · bàn giao] Phần trước của cuộc trò chuyện này do {0} làm, trong cùng thư mục làm việc. Người dùng đã chuyển sang bạn ({1}) để làm tiếp. Dưới đây là phần bạn chưa thấy. Các file đã tạo hoặc sửa vẫn nằm trên đĩa: hãy xem lại trạng thái hiện tại của file (ví dụ git status, git diff) trước khi sửa tiếp, vì lượt cuối có thể đã dừng giữa chừng. Trả lời bằng ngôn ngữ của người dùng.": "[HARU AI · handoff] The earlier part of this conversation was done by {0}, in the same working folder. The user has switched to you ({1}) to carry on. Below is the part you have not seen. The files created or changed are still on disk: check their current state (for example git status, git diff) before changing more, because the last turn may have stopped halfway. Reply in the user's language.",
     "Tin nhắn mới của người dùng:": "The user's new message:",
     "Đợi lượt đang chạy xong (hoặc bấm dừng) rồi hãy đổi công cụ.": "Wait for the running turn to finish (or stop it) before switching tools.",
     "Đã chuyển luồng này từ {0} sang {1}.": "Switched this thread from {0} to {1}.",
@@ -459,7 +459,16 @@
     "{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.": "{0} is close to its {1} limit{2}. Resets {3}.",
     "Chuyển sang {0}": "Switch to {0}",
     "Đợi lượt đang chạy xong rồi hãy đổi công cụ": "Wait for the running turn to finish before switching tools",
-    "Đổi công cụ cho luồng này (ví dụ khi Claude hết hạn mức): công cụ mới nhận kèm phần trò chuyện trước đó": "Switch this thread to another tool (for example when Claude runs out of usage): the new tool gets the earlier conversation"
+    "Đổi công cụ cho luồng này (ví dụ khi Claude hết hạn mức): công cụ mới nhận kèm phần trò chuyện trước đó": "Switch this thread to another tool (for example when Claude runs out of usage): the new tool gets the earlier conversation",
+    "Thư mục có file hướng dẫn mà bạn không tự đọc: {0}. Hãy đọc trước khi làm.": "The folder has instruction files you do not load yourself: {0}. Read them before working.",
+    "Claude Code có ghi nhớ riêng cho dự án này, nằm ngoài thư mục làm việc. Mục lục ở dưới; từng ghi nhớ là một file trong {0}, đọc file nào liên quan tới việc đang làm.": "Claude Code keeps its own memory for this project, outside the working folder. The index is below; each memory is a file in {0}: read the ones that bear on the work.",
+    "[HARU AI] Bạn sắp hết hạn mức nên luồng này sẽ được chuyển sang {0}. Đừng làm thêm việc gì và đừng dùng công cụ. Viết một bản bàn giao ngắn (khoảng 300 từ) cho {0}: 1) mục tiêu của người dùng; 2) những gì đã xong; 3) việc còn lại, theo thứ tự; 4) các quyết định và ràng buộc quan trọng; 5) file đang sửa dở hoặc cần chú ý; 6) điều cần tránh, lỗi đã gặp.": "[HARU AI] You are close to your usage limit, so this thread will be switched to {0}. Do no more work and use no tools. Write a short handoff (about 300 words) for {0}: 1) the user's goal; 2) what is done; 3) what is left, in order; 4) important decisions and constraints; 5) files half-changed or needing care; 6) things to avoid, errors met.",
+    "Chưa chuyển được sang {0}. Hãy đổi ô công cụ bên dưới.": "Could not switch to {0}. Change the tool menu below.",
+    "Ghi bàn giao rồi chuyển sang {0}": "Write a handoff, then switch to {0}",
+    "Claude ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.": "Claude writes a short note of what is done, what is left and the decisions, then the thread switches by itself. Uses very little of the limit.",
+    "hoặc chuyển ngay:": "or switch now:",
+    "Đang nhờ {0} ghi bàn giao; xong sẽ tự chuyển sang {1}.": "{0} is writing the handoff; the thread switches to {1} when it is done.",
+    "HARU AI đã nhờ {0} viết bản bàn giao bên dưới; yêu cầu đó không dành cho bạn.": "HARU AI asked {0} to write the handoff below; that request is not meant for you."
   };
   let lang = 'vi';
   function setLang(l) { lang = l === 'en' ? 'en' : 'vi'; }

@@ -442,6 +442,7 @@ function flush() {
 }
 desk.on('thread:meta', (sum) => {
   S.threads.set(sum.id, sum);
+  if (S.current && !S.current.draft && S.current.id === sum.id && sum.engine !== S.current.engine) { openThread(sum.id, true); sidebarSoon(); return; }
   if (S.current && !S.current.draft && S.current.id === sum.id) {
     Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned, chrome: sum.chrome, browser: sum.browser });
     $('modeSel').value = S.current.mode || 'ask';
@@ -490,6 +491,12 @@ async function switchEngine(engine) {
   await openThread(t.id, true);
   toast(tr('Đã chuyển sang {0}. Gõ tiếp như bình thường.', ENGINE_NAME[engine]), 4000);
 }
+async function handoffSwitch(engine) {
+  const t = S.current; if (!t || t.draft) return;
+  const r = await desk.invoke('thread:handoffSwitch', t.id, engine);
+  if (r.error) return toast(r.error, 5000);
+  toast(tr('Đang nhờ {0} ghi bàn giao; xong sẽ tự chuyển sang {1}.', ENGINE_NAME[t.engine], ENGINE_NAME[engine]), 5000);
+}
 // Claude Code says its usage is nearly or fully used up: offer the other tools right there.
 function limitBar(it) {
   const box = el('div', 'limit-bar' + (it.status === 'rejected' ? ' hard' : ''));
@@ -499,7 +506,20 @@ function limitBar(it) {
   const msg = it.status === 'rejected' ? tr('{0} đã hết hạn mức {1}. Dùng lại lúc {2}.', ENGINE_NAME[it.engine], win, when || '?') : tr('{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.', ENGINE_NAME[it.engine], win, pct, when || '?');
   box.append(el('span', 'lb-text', '⚠ ' + msg));
   if (S.current && !S.current.draft && S.current.engine === it.engine) {
-    for (const e of ['agy', 'codex']) { if (e === it.engine) continue; const b = el('button', 'btn small', tr('Chuyển sang {0}', ENGINE_NAME[e])); b.onclick = () => switchEngine(e); box.append(b); }
+    const others = ['agy', 'codex', 'claude'].filter((e) => e !== it.engine).slice(0, 2);
+    if (it.status === 'rejected') {
+      for (const e of others) { const b = el('button', 'btn small', tr('Chuyển sang {0}', ENGINE_NAME[e])); b.onclick = () => switchEngine(e); box.append(b); }
+    } else {
+      // Still under the limit: let the current tool write a short handoff first, then switch by itself.
+      for (const e of others) {
+        const b = el('button', 'btn small primary', tr('Ghi bàn giao rồi chuyển sang {0}', ENGINE_NAME[e]));
+        b.title = tr('Claude ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.');
+        b.onclick = () => handoffSwitch(e); box.append(b);
+      }
+      const now = el('span', 'lb-now'); now.append(document.createTextNode(tr('hoặc chuyển ngay:') + ' '));
+      others.forEach((e, i) => { const a = el('button', 'link-btn', ENGINE_NAME[e]); a.onclick = () => switchEngine(e); if (i) now.append(document.createTextNode(' · ')); now.append(a); });
+      box.append(now);
+    }
   }
   return box;
 }
