@@ -131,8 +131,32 @@ class AgyEngine {
     const diff = this._diff(tc.content);
     this.emit({ t: 'permission', reqId, title: tc.title || 'Antigravity xin phép', diff, detail: diff ? '' : C.shortJson(tc.rawInput || tc.content || '', 2500), options });
   }
+  // Opening a session started elsewhere: session/load replays its history as session/update notifications, which
+  // become this thread's items (user chunks are gathered into one message).
+  async loadHistory() {
+    await this.hub.ensure();
+    const t = this.thread, id = t.engineSession;
+    this.hub.threads.set(id, this);
+    this.capture = true; this.replayUser = ''; this.turnStart = Date.now();
+    try {
+      const r = await this.hub.rpc.request('session/load', { sessionId: id, cwd: t.cwd, mcpServers: [] });
+      this._flushUser();
+      this.hub.loaded.add(id);
+      this.applied = {};
+      if (r && r.models) this.applied.model = r.models.currentModelId;
+      if (r && r.modes) this.applied.mode = r.modes.currentModeId;
+      if (r && r.models && r.models.currentModelId && !t.model) t.model = r.models.currentModelId;
+    } finally { this.capture = false; }
+  }
+  _flushUser() {
+    if (this.replayUser) { this.emit({ t: 'user', text: this.replayUser.trim(), files: [] }); this.replayUser = ''; this.textId = null; this.thinkId = null; }
+  }
   _update(u) {
     if (this.replaying) return;
+    if (this.capture) {
+      if (u.sessionUpdate === 'user_message_chunk') { const c = u.content || {}; if (c.type === 'text') this.replayUser += c.text; return; }
+      this._flushUser();
+    }
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         if (!this.textId) this.textId = 'ag-t' + this.turnStart + '-' + (++this.seq);

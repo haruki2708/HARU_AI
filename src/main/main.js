@@ -10,6 +10,7 @@ const { ClaudeEngine, CLAUDE_FALLBACK_MODELS } = require('./engines/claude');
 const { CodexHub, CodexEngine } = require('./engines/codex');
 const { AgyHub, AgyEngine, AGY_FALLBACK_COMMANDS } = require('./engines/agy');
 const Usage = require('./usage');
+const Sessions = require('./sessions');
 const { JsonlProcess } = require('./engines/proc');
 
 const IDLE_MS = 10 * 60 * 1000;
@@ -302,6 +303,32 @@ function sendMessage(t, msg) {
 }
 ipcMain.handle('stop', (_e, id) => { const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
 ipcMain.handle('shell', (_e, id, command) => { const t = threads.get(id); if (!t || !String(command || '').trim()) return false; runShell(t, String(command).trim()); return true; });
+// Sessions of this folder started outside AI Desk, newest first; inDesk names the AI Desk thread that already has one.
+ipcMain.handle('sessions:list', async (_e, cwd) => {
+  const safe = (p) => Promise.resolve().then(p).catch(() => []);
+  const lists = await Promise.all([safe(() => Sessions.listClaude(cwd)), safe(() => Sessions.listCodex(hubs.codex, cwd)), safe(() => Sessions.listAgy(hubs.agy, cwd))]);
+  const owned = new Map([...threads.values()].filter((t) => t.engineSession).map((t) => [t.engine + ':' + t.engineSession, t.id]));
+  return lists.flat().map((s) => Object.assign(s, { inDesk: owned.get(s.engine + ':' + s.id) || null })).sort((a, b) => b.updatedAt - a.updatedAt);
+});
+ipcMain.handle('sessions:import', async (_e, s, cwd) => {
+  for (const t of threads.values()) if (t.engine === s.engine && t.engineSession === s.id) return summary(t);
+  const d = settings.defaults; const now = Date.now();
+  const t = { id: crypto.randomUUID(), title: s.title || 'Phiên cũ', titleSet: true, engine: s.engine, model: (d.models && d.models[s.engine]) || '', effort: (d.efforts && d.efforts[s.engine]) || '',
+    mode: 'ask', cwd, createdAt: now, updatedAt: s.updatedAt || now, items: [], engineSession: s.id, state: 'idle' };
+  if (s.engine === 'claude') { const r = Sessions.importClaude(cwd, s.id); t.items = r.items; if (r.model) t.model = r.model; }
+  else if (s.engine === 'codex') { const r = await Sessions.importCodex(hubs.codex, s.id); t.items = r.items; if (s.model) t.model = s.model; }
+  else { threads.set(t.id, t); await engineFor(t).loadHistory(); }
+  for (const it of t.items) if (it.k === 'tool' && it.status === 'running') it.status = 'done';
+  // Very long sessions: keep the end so the window stays fast (the tool itself still has the whole history).
+  const KEEP = 600, cut = t.items.length - KEEP;
+  if (cut > 0) t.items = [{ k: 'notice', text: 'Phiên dài: chỉ hiện ' + KEEP + ' mục cuối (bỏ ' + cut + ' mục đầu). Công cụ vẫn nhớ toàn bộ phiên.' }].concat(t.items.slice(cut));
+  Reduce.apply(t, { t: 'notice', message: 'Mở từ phiên đã làm ngoài AI Desk (' + { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[s.engine] + '). Hỏi tiếp để làm tiếp phiên này.' + (s.engine === 'claude' ? ' Nếu phiên đó vẫn đang mở ở terminal, Claude Code sẽ làm tiếp trên một bản sao.' : '') });
+  t.updatedAt = Date.now();
+  threads.set(t.id, t);
+  if (!settings.folders.includes(cwd)) { settings.folders.unshift(cwd); saveSettings(); }
+  saveThread(t, true);
+  return summary(t);
+});
 ipcMain.handle('files:list', (_e, cwd) => (cwd && fs.existsSync(cwd) ? listFiles(cwd) : []));
 ipcMain.handle('answer', (_e, id, reqId, optionId) => { const e = engines.get(id); if (e) e.answer(reqId, optionId); return true; });
 ipcMain.handle('folder:pick', async () => {

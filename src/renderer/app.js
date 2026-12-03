@@ -40,6 +40,9 @@ function renderSidebar() {
     const name = el('span', 'name', g.name); if (g.path) name.title = g.path;
     head.append(arrow, name);
     if (g.path) {
+      const imp = el('button', '', '⤓'); imp.title = 'Mở phiên đã làm ngoài AI Desk (terminal, SpaceVibe Deck…) trong thư mục này';
+      imp.onclick = (e) => { e.stopPropagation(); openImport(g.path); };
+      head.append(imp);
       const add = el('button', '', '＋'); add.title = 'Luồng mới trong thư mục này';
       add.onclick = (e) => { e.stopPropagation(); newDraft(g.path); };
       const rm = el('button', '', '✕'); rm.title = 'Bỏ thư mục khỏi danh sách (không xoá gì trên ổ đĩa)';
@@ -106,6 +109,7 @@ function renderThread() {
     for (const f of S.settings.folders.slice(0, 8)) { const b = el('button', f === t.cwd ? 'on' : '', '📁 ' + base(f)); b.title = f; b.onclick = () => { t.cwd = f; renderThread(); }; fl.append(b); }
     const other = el('button', '', '＋ Thư mục khác…'); other.onclick = pickDraftFolder; fl.append(other);
     welcome.append(fl);
+    if (t.cwd) { const imp = el('button', 'btn', '⤓ Mở phiên đã làm ngoài AI Desk trong ' + base(t.cwd) + '…'); imp.style.marginTop = '14px'; imp.onclick = () => openImport(t.cwd); welcome.append(imp); }
   } else {
     welcome.classList.add('hidden'); box.classList.remove('hidden');
     t.items.forEach((it, i) => { const e = renderItem(it, i); S.els[i] = e; box.append(e); });
@@ -663,6 +667,32 @@ function openSettings(tab) {
   if (S.tab === 'usage') loadUsage(USAGE_ORDER);
 }
 
+// ---------- sessions started outside AI Desk ----------
+async function openImport(cwd) {
+  $('importTitle').textContent = 'Phiên trong ' + base(cwd);
+  const list = $('importList'); list.textContent = '';
+  list.append(el('div', 'hint', 'Đang tìm phiên của Claude Code, Codex và Antigravity…'));
+  $('importModal').classList.remove('hidden');
+  const sessions = await desk.invoke('sessions:list', cwd);
+  list.textContent = '';
+  if (!sessions.length) list.append(el('div', 'hint', 'Không có phiên nào trong thư mục này.'));
+  for (const s of sessions) {
+    const row = el('div', 'imp');
+    const txt = el('div', 'it-t'); txt.append(el('div', '', s.title), el('div', '', new Date(s.updatedAt).toLocaleString('vi-VN') + ' · ' + ago(s.updatedAt) + (ago(s.updatedAt) === 'vừa xong' ? '' : ' trước')));
+    const b = el('button', s.inDesk ? 'btn' : 'btn primary', s.inDesk ? 'Đã có, mở' : 'Mở');
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Đang mở…';
+      try {
+        const sum = await desk.invoke('sessions:import', s, cwd);
+        S.threads.set(sum.id, sum); if (!S.settings.folders.includes(cwd)) S.settings.folders.unshift(cwd);
+        $('importModal').classList.add('hidden'); openThread(sum.id);
+      } catch (e) { b.disabled = false; b.textContent = 'Mở'; toast('Không mở được: ' + (e.message || e)); }
+    };
+    row.append(el('span', 'eng', { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }[s.engine]), txt, b);
+    list.append(row);
+  }
+}
+
 // ---------- wiring ----------
 function wire() {
   $('newThread').onclick = () => newDraft();
@@ -673,6 +703,8 @@ function wire() {
   $('usageBar').onclick = () => openSettings('usage');
   for (const b of document.querySelectorAll('.sheet-nav .tab')) b.onclick = () => openSettings(b.dataset.tab);
   $('closeSettings').onclick = () => $('settings').classList.add('hidden');
+  $('closeImport').onclick = () => $('importModal').classList.add('hidden');
+  $('importModal').onclick = (e) => { if (e.target.id === 'importModal') $('importModal').classList.add('hidden'); };
   $('settings').onclick = (e) => { if (e.target.id === 'settings') $('settings').classList.add('hidden'); };
   $('cwdBtn').onclick = () => { if (S.current.draft) pickDraftFolder(); else desk.invoke('open', S.current.cwd); };
   $('title').onchange = () => { if (!S.current.draft) desk.invoke('thread:update', S.current.id, { title: $('title').value.trim() || 'Luồng mới' }); };
@@ -747,5 +779,6 @@ function wire() {
   if (open === 'usage') openSettings('usage');
   if (open === 'commands') openSettings('commands');
   if (open === 'slash') { $('input').value = '/'; updateSlash(); }
+  if (open === 'import' || open === 'import-open') { const f = S.settings.folders.find((x) => /scratch$/i.test(x)) || S.settings.folders[0]; openImport(f); if (open === 'import-open') setTimeout(() => { const b = document.querySelector('#importList .btn'); if (b) b.click(); }, 6000); }
   if (open === 'at') { newDraft('D:/AI_DESK'); $('input').value = 'xem @main'; $('input').focus(); $('input').setSelectionRange(9, 9); updateSlash(); setTimeout(updateSlash, 1500); }
 })();
