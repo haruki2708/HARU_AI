@@ -74,10 +74,10 @@ function renderProject(box, f) {
 // ---------- usage page ----------
 const USAGE_ORDER = ['claude', 'agy', 'codex'];
 const usageLoading = new Set();
-async function loadUsage(engines) {
-  for (const e of engines) usageLoading.add(e);
+async function loadUsage(engines, account) {
+  for (const e of engines) usageLoading.add(account ? accKey(e, account) : e);
   if (S.view === 'page' && S.page.name === 'usage') renderPage();
-  await Promise.all(engines.map((e) => desk.invoke('usage:get', e).catch(() => null).finally(() => usageLoading.delete(e))));
+  await Promise.all(engines.map((e) => desk.invoke('usage:get', e, account).catch(() => null).finally(() => usageLoading.delete(account ? accKey(e, account) : e))));
   if (S.view === 'page' && S.page.name === 'usage') renderPage();
 }
 function renderUsagePage(box) {
@@ -90,19 +90,21 @@ function renderUsagePage(box) {
   const again = el('button', 'btn small'); again.textContent = tr('Làm mới tất cả'); again.onclick = () => loadUsage(USAGE_ORDER);
   const row = el('div', 'cost-bar'); row.append(el('span', 'grow'), again); box.append(row);
   box.append(el('div', 'hint', tr('Giới hạn của từng tài khoản, đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật sau mỗi lượt làm việc.')));
-  for (const e of USAGE_ORDER) {
-    const u = (S.shared.usage || {})[e];
+  for (const e of USAGE_ORDER) for (const acc of accountsOf(e)) {
+    const k = accKey(e, acc.id), many = accountsOf(e).length > 1;
+    const u = (S.shared.usage || {})[k];
     const sec = el('div', 'usage-sec glass');
     const h = el('div', 'uh');
-    h.append(el('h3', '', ENGINE_NAME[e]));
-    if (planOf(e)) h.append(el('span', 'plan-tag', planOf(e)));
+    h.append(el('h3', '', ENGINE_NAME[e] + (many ? ' · ' + accName(e, acc.id) : '')));
+    if (planOf(e, acc.id)) h.append(el('span', 'plan-tag', planOf(e, acc.id)));
     h.append(el('span', 'grow'));
-    if (usageLoading.has(e)) h.append(el('span', 'when', tr('Đang đọc…')));
+    const loading = usageLoading.has(e) || usageLoading.has(k);
+    if (loading) h.append(el('span', 'when', tr('Đang đọc…')));
     else if (u && u.at) h.append(el('span', 'when', tr('Cập nhật {0}', ago(u.at))));
-    const r = el('button', 'icon-btn', '↻'); r.title = tr('Làm mới {0}', ENGINE_NAME[e]); r.onclick = () => loadUsage([e]);
+    const r = el('button', 'icon-btn', '↻'); r.title = tr('Làm mới {0}', ENGINE_NAME[e]); r.onclick = () => loadUsage([e], acc.id);
     h.append(r);
     sec.append(h);
-    if (!u) sec.append(el('div', 'hint', usageLoading.has(e) ? tr('Đang đọc mức dùng…') : tr('Chưa có số liệu.')));
+    if (!u) sec.append(el('div', 'hint', loading ? tr('Đang đọc mức dùng…') : tr('Chưa có số liệu.')));
     else {
       if (u.error) sec.append(el('div', 'uerr', '⚠ ' + u.error));
       for (const row of u.rows || []) {
@@ -399,6 +401,11 @@ function renderSettings() {
     const inp = el('input'); inp.value = p[e] || ''; inp.placeholder = tr('Đường dẫn tới {0}', e === 'codex' ? 'codex.js / codex.exe' : e + '.exe');
     inp.onchange = async () => { S.settings = await desk.invoke('settings:paths', { [e]: inp.value.trim() }); toast(tr('Đã lưu đường dẫn.')); };
     box.append(inp);
+    if (accountsOf(e).length > 1 || e !== 'agy') {
+      const nm = el('input', 'plan-input'); nm.value = (accountsOf(e)[0] || {}).name || ''; nm.placeholder = tr('Tên tài khoản chính (để trống: "chính")');
+      nm.onchange = async () => { S.settings = await desk.invoke('accounts:rename', e, 'main', nm.value); syncComposer(); };
+      box.append(nm);
+    }
     // The plan name, for a tool that does not report it (Antigravity); a reported one wins.
     const reported = ((S.shared.usage || {})[e] || {}).plan || '';
     const pl = el('input', 'plan-input'); pl.value = ((S.settings.planLabels || {})[e]) || '';
@@ -406,6 +413,7 @@ function renderSettings() {
     pl.title = tr('Tên gói hiện cạnh tên công cụ ở trang Mức dùng. Công cụ nào tự báo gói thì dùng tên nó báo.');
     pl.onchange = async () => { S.settings = await desk.invoke('settings:ui', { planLabels: { [e]: pl.value.trim() } }); toast(tr('Đã lưu tên gói.')); renderUsage(); };
     box.append(pl);
+    box.append(extraAccounts(e));
     body.append(box);
   }
   const det = el('button', 'btn', tr('Dò lại đường dẫn tự động')); det.onclick = async () => { S.settings = await desk.invoke('settings:detect'); renderSettings(); };
@@ -421,6 +429,42 @@ async function saveUi(patch) {
   applyStatic(); applyBackground(); renderSidebar();
   if (S.view === 'page') renderPage(); else if (S.current) { renderThread(); syncComposer(); }
   renderSettings();
+}
+// The other accounts of a tool (Settings → Accounts): name, folder, own sign-in, usage, plan; add up to five in all.
+function extraAccounts(e) {
+  const wrap = el('div', 'acct-extra');
+  if (e === 'agy') { wrap.append(el('div', 'hint', tr('Antigravity chỉ đăng nhập được một tài khoản Google trên mỗi máy (nó lưu đăng nhập trong Windows). Muốn đổi tài khoản thì đăng xuất và đăng nhập lại trong Antigravity.'))); return wrap; }
+  const list = accountsOf(e).slice(1);
+  list.forEach((a, i) => {
+    const row = el('div', 'acct-row');
+    const top = el('div', 'row');
+    const nm = el('input', 'acct-name'); nm.value = a.name || ''; nm.placeholder = tr('Tên (để trống: "số {0}")', i + 2);
+    nm.onchange = async () => { S.settings = await desk.invoke('accounts:rename', e, a.id, nm.value); syncComposer(); };
+    const login = el('button', 'btn small primary', tr('Đăng nhập…')); login.title = tr('Mở cửa sổ đăng nhập của {0} cho tài khoản này. Bạn tự đăng nhập ở đó.', ENGINE_NAME[e]);
+    login.onclick = () => desk.invoke('terminal', e, 'login', a.id).then((ok) => toast(ok ? tr('Đã mở cửa sổ đăng nhập. Xong thì bấm Kiểm tra.') : tr('Chưa tìm thấy {0}', ENGINE_NAME[e])));
+    const check = el('button', 'btn small', tr('Kiểm tra')); check.title = tr('Đọc hạn mức của tài khoản này');
+    check.onclick = async () => { toast(tr('Đang kiểm tra…')); await desk.invoke('usage:get', e, a.id); const u = (S.shared.usage || {})[accKey(e, a.id)] || {}; toast(u.error ? '⚠ ' + u.error.slice(0, 160) : tr('Đọc được hạn mức.') + (u.plan ? ' ' + u.plan : ''), 6000); renderSettings(); };
+    const rm = el('button', 'icon-btn'); rm.append(icon('trash', 15)); rm.title = tr('Bỏ khỏi danh sách (không xoá thư mục)');
+    rm.onclick = async () => { if (!window.confirm(tr('Bỏ tài khoản "{0}" khỏi danh sách? Các luồng đang dùng nó chuyển về tài khoản chính; thư mục của nó vẫn giữ.', accName(e, a.id)))) return; const r = await desk.invoke('accounts:remove', e, a.id); if (r.error) return toast(r.error, 5000); S.settings = r; renderSettings(); syncComposer(); };
+    top.append(nm, login, check, rm);
+    row.append(top);
+    const u = (S.shared.usage || {})[accKey(e, a.id)];
+    row.append(el('div', 'st', a.home + (u && u.plan ? ' · ' + u.plan : '') + (u && u.error ? ' · ⚠ ' + u.error.slice(0, 80) : '')));
+    const pl = el('input', 'plan-input'); pl.value = ((S.settings.planLabels || {})[accKey(e, a.id)]) || ''; pl.placeholder = tr('Gói tài khoản (tự ghi nếu công cụ không báo)');
+    pl.onchange = async () => { S.settings = await desk.invoke('settings:ui', { planLabels: { [accKey(e, a.id)]: pl.value.trim() } }); toast(tr('Đã lưu tên gói.')); };
+    row.append(pl);
+    wrap.append(row);
+  });
+  if (accountsOf(e).length < 5) {
+    const add = el('div', 'row-btns');
+    const neu = el('button', 'btn small', tr('+ Thêm tài khoản mới')); neu.title = tr('Tạo thư mục riêng cho tài khoản mới (dùng chung phiên làm việc, plugin và ghi nhớ với tài khoản chính), rồi bấm Đăng nhập.');
+    neu.onclick = async () => { const r = await desk.invoke('accounts:add', e, false); if (r.error) return toast(r.error, 5000); S.settings = r.settings; renderSettings(); syncComposer(); toast(tr('Đã thêm. Bấm Đăng nhập ở dòng mới để đăng nhập tài khoản đó.'), 6000); };
+    const old = el('button', 'btn small', tr('Thêm từ thư mục có sẵn…')); old.title = e === 'codex' ? tr('Một thư mục CODEX_HOME đã đăng nhập sẵn, ví dụ C:\\Users\\<bạn>\\.codex-accountA') : tr('Một thư mục CLAUDE_CONFIG_DIR đã đăng nhập sẵn');
+    old.onclick = async () => { const r = await desk.invoke('accounts:add', e, true); if (r.cancelled) return; if (r.error) return toast(r.error, 5000); S.settings = r.settings; renderSettings(); syncComposer(); desk.invoke('usage:get', e, r.id); };
+    add.append(neu, old, el('span', 'hint', tr('{0}/5 tài khoản', accountsOf(e).length)));
+    wrap.append(add);
+  }
+  return wrap;
 }
 function renderAppearance(body) {
   body.append(el('h4', '', tr('Ngôn ngữ')));
@@ -545,6 +589,7 @@ function wire() {
   $('title').onchange = () => { if (!S.current.draft) desk.invoke('thread:update', S.current.id, { title: $('title').value.trim() || tr('Luồng mới') }); };
   $('title').onkeydown = (e) => { if (e.key === 'Enter') $('input').focus(); };
   $('engineSel').onchange = (e) => changeOption('engine', e.target.value);
+  $('accountSel').onchange = (e) => changeOption('account', e.target.value);
   $('modelSel').onchange = (e) => changeOption('model', e.target.value);
   $('effortSel').onchange = (e) => changeOption('effort', e.target.value);
   $('modeSel').onchange = (e) => changeOption('mode', e.target.value);

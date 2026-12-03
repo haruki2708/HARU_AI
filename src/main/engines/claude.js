@@ -41,10 +41,11 @@ class ClaudeEngine {
   }
   _start() {
     const args = this._args();
-    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode, chrome: !!this.thread.chrome, browser: this.thread.browser !== false };
+    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode, chrome: !!this.thread.chrome, browser: this.thread.browser !== false, account: this.thread.account || 'main' };
     this.stopping = false;
     // File checkpoints (what the terminal's Esc Esc / rewind restores) are off in this mode unless asked for.
-    const env = Object.assign({}, process.env, { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true' });
+    // Another account: its own config folder (CLAUDE_CONFIG_DIR).
+    const env = Object.assign({}, process.env, { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true' }, this.shared.accountEnv ? this.shared.accountEnv('claude', this.thread.account) : {});
     const io = this.io = new JsonlProcess(this.exe(), args, { cwd: this.thread.cwd, env });
     io.on('message', (m) => this._onMessage(m));
     io.on('exit', (code, tail) => {
@@ -64,7 +65,7 @@ class ClaudeEngine {
     const t = this.thread;
     const s = this.spawnedWith;
     // Effort and a switch to or from "approve everything" only take effect at start: restart, resuming the session.
-    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all') || s.chrome !== !!t.chrome || s.browser !== (t.browser !== false))) this.dispose();
+    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all') || s.chrome !== !!t.chrome || s.browser !== (t.browser !== false) || s.account !== (t.account || 'main'))) this.dispose();
     if (!this.io) this._start();
     else {
       if (s.model !== t.model) { this.io.write({ type: 'control_request', request_id: 'm' + (++this.reqSeq), request: { subtype: 'set_model', model: t.model || 'default' } }); s.model = t.model; }
@@ -235,14 +236,15 @@ class ClaudeEngine {
   }
   _rateLimit(info) {
     // Only until get_usage has answered once (it also has the per-model limits).
-    const cur = this.shared.usage.claude;
-    if (!cur || !cur.plan) this.shared.setUsageData('claude', U.fromClaudeEvent(info));
+    const acc = this.thread.account || 'main', ukey = acc === 'main' ? 'claude' : 'claude:' + acc;
+    const cur = this.shared.usage[ukey];
+    if (!cur || !cur.plan) this.shared.setUsageData(ukey, U.fromClaudeEvent(info));
     // Nearly or fully used up (and no paid extra usage covering it): say so in the thread, once per window and reset.
     if ((info.status === 'allowed_warning' || info.status === 'rejected') && !info.isUsingOverage) {
-      const key = info.status + '|' + (info.rateLimitType || '') + '|' + (info.resetsAt || '');
+      const key = acc + '|' + info.status + '|' + (info.rateLimitType || '') + '|' + (info.resetsAt || '');
       if (this.thread.limitShown !== key) {
         this.thread.limitShown = key;
-        this.emit({ t: 'limit', engine: 'claude', status: info.status, window: info.rateLimitType || '', resetsAt: info.resetsAt || 0, used: typeof info.utilization === 'number' ? info.utilization : null });
+        this.emit({ t: 'limit', engine: 'claude', account: acc, status: info.status, window: info.rateLimitType || '', resetsAt: info.resetsAt || 0, used: typeof info.utilization === 'number' ? info.utilization : null });
       }
     }
   }

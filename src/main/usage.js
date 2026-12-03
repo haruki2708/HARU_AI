@@ -88,16 +88,18 @@ function fromAgy(j) {
 }
 
 // One short-lived `claude -p` process: initialize, get_usage, quit. No prompt, no model call.
-function claudeUsage(exe, cwd) {
+function claudeUsage(exe, cwd, env) {
   return new Promise((resolve) => {
     if (!exe) return resolve({ engine: 'claude', rows: [], notes: [], error: T('Chưa tìm thấy {0}', 'Claude Code') });
-    const io = new JsonlProcess(exe, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd });
-    let done = false;
+    const io = new JsonlProcess(exe, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd, env: env && Object.keys(env).length ? Object.assign({}, process.env, env) : undefined });
+    let done = false, signedOut = false;
     const finish = (v) => { if (done) return; done = true; clearTimeout(timer); io.kill(); resolve(v); };
     const timer = setTimeout(() => finish({ engine: 'claude', rows: [], notes: [], error: T('Claude Code không trả lời') }), 25000);
     io.on('message', (m) => {
       if (m.type !== 'control_response' || !m.response) return;
-      if (m.response.request_id === 'init') io.write({ type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage' } });
+      if (m.response.request_id === 'init') { signedOut = ((m.response.response || {}).account || {}).tokenSource === 'none'; io.write({ type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage' } }); }
+      // A folder with no sign-in (an account added but not signed in yet) answers with no limits at all.
+      if (m.response.request_id === 'usage' && signedOut) return finish({ engine: 'claude', rows: [], notes: [], error: T('Tài khoản này chưa đăng nhập. Vào Cài đặt → Tài khoản và bấm Đăng nhập ở dòng của nó.') });
       if (m.response.request_id === 'usage') finish(m.response.subtype === 'success' ? fromClaude(m.response.response) : { engine: 'claude', rows: [], notes: [], error: m.response.error || T('lỗi') });
     });
     io.on('exit', (code, tail) => finish({ engine: 'claude', rows: [], notes: [], error: T('Claude Code đã dừng (mã {0}).', code) + ' ' + (tail || '').slice(-200) }));

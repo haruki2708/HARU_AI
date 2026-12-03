@@ -16,6 +16,7 @@ const Usage = require('./usage');
 const Sessions = require('./sessions');
 const Pane = require('./pane');
 const Extras = require('./extras');
+const Accounts = require('./accounts');
 Pane.setup();
 // The browser tools a thread's AI gets (src/mcp/browser.js, run from outside the app archive).
 const BROWSER_MCP = path.join(__dirname, '..', 'mcp', 'browser.js').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
@@ -73,12 +74,24 @@ const shared = {
   },
   // A quiet refresh a few seconds after a turn (only Antigravity needs a separate process for it).
   browserSpec(threadId) { return Pane.toolSpec(threadId, BROWSER_MCP); },
+  accountEnv(engine, id) { return Accounts.env(settings, engine, id); },
   refreshUsage(engine) {
     clearTimeout(this.usageTimers[engine]);
     this.usageTimers[engine] = setTimeout(() => fetchUsage(engine), 4000);
   },
 };
 const hubs = { codex: new CodexHub(settings, shared), agy: new AgyHub(settings, shared) };
+// Codex for the other accounts: one app server per account folder, started when first needed.
+const extraHubs = new Map(); // 'codex:<id>' -> CodexHub
+function hubFor(engine, account) {
+  if (engine !== 'codex' || !account || account === 'main') return hubs[engine];
+  const k = Accounts.key(engine, account);
+  const home = Accounts.homeOf(settings, engine, account);
+  let h = extraHubs.get(k);
+  if (h && h.home !== home) { try { h.stop(); } catch {} h = null; }
+  if (!h) { h = new CodexHub(settings, shared, { account, env: Accounts.env(settings, engine, account) }); h.home = home; extraHubs.set(k, h); }
+  return h;
+}
 const lastActive = { codex: 0, agy: 0 };
 
 // ---------- settings and storage ----------
@@ -109,18 +122,22 @@ function saveThread(t, now) {
 }
 function summary(t) {
   return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned, chrome: !!t.chrome, browser: t.browser !== false,
-    updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
+    account: t.account || 'main', updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
 }
 function publicShared() {
   return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), commands: Object.assign({ claude: [], agy: AGY_FALLBACK_COMMANDS, codex: CODEX_COMMANDS }, shared.commands),
     accounts: shared.accounts, usage: shared.usage };
 }
-async function fetchUsage(engine) {
-  let data;
-  if (engine === 'claude') data = await Usage.claudeUsage(settings.paths.claude, DATA);
-  else if (engine === 'codex') { data = await Usage.codexUsage(hubs.codex); lastActive.codex = Date.now(); }
-  else data = await Usage.agyUsage(settings.paths.agy);
-  shared.setUsageData(engine, data);
+// Every account of the tool, or only `account`. Each account's figures are kept under Accounts.key (claude, claude:<id>).
+async function fetchUsage(engine, account) {
+  const accs = Accounts.list(settings, engine).filter((a) => !account || a.id === account);
+  await Promise.all(accs.map(async (a) => {
+    let data;
+    if (engine === 'claude') data = await Usage.claudeUsage(settings.paths.claude, DATA, Accounts.env(settings, 'claude', a.id));
+    else if (engine === 'codex') { const h = hubFor('codex', a.id); data = await Usage.codexUsage(h); h.lastActive = Date.now(); if (a.id === 'main') lastActive.codex = Date.now(); }
+    else data = await Usage.agyUsage(settings.paths.agy);
+    shared.setUsageData(Accounts.key(engine, a.id), data);
+  }));
   return shared.usage[engine];
 }
 // Every HARU AI window gets every update (a thread can be open in its own window, side by side with the main one).
@@ -129,20 +146,23 @@ function send(channel, ...args) { for (const w of BrowserWindow.getAllWindows())
 // ---------- engines ----------
 function engineFor(t) {
   let e = engines.get(t.id);
-  if (e && e.kind === t.engine) return e;
+  if (e && e.kind === t.engine && e.account === (t.account || 'main')) return e;
+  if (e) { try { e.dispose(); } catch {} }
   const emit = (ev) => onEvent(t, ev);
   if (t.engine === 'claude') e = new ClaudeEngine(t, emit, settings, shared);
-  else if (t.engine === 'codex') e = new CodexEngine(t, emit, settings, shared, hubs.codex);
+  else if (t.engine === 'codex') e = new CodexEngine(t, emit, settings, shared, hubFor('codex', t.account));
   else e = new AgyEngine(t, emit, settings, shared, hubs.agy);
   e.kind = t.engine;
+  e.account = t.account || 'main';
   engines.set(t.id, e);
   return e;
 }
 function onEvent(t, ev) {
   t.updatedAt = Date.now();
   if (t.engine !== 'claude') lastActive[t.engine] = Date.now();
+  if (t.engine === 'codex' && t.account && t.account !== 'main') hubFor('codex', t.account).lastActive = Date.now();
   if (ev.t === 'mode') { t.mode = ev.mode; saveThread(t, true); send('thread:meta', summary(t)); return; }
-  if (ev.t === 'session') { t.engineSession = ev.id; delete t.forkNext; saveThread(t, true); return; }
+  if (ev.t === 'session') { t.engineSession = ev.id; t.sessionAccount = Object.assign({}, t.sessionAccount, { [t.engine]: t.account || 'main' }); delete t.forkNext; saveThread(t, true); return; }
   if (ev.t === 'title') { if (!t.titleSet) { t.title = ev.text; send('thread:meta', summary(t)); saveThread(t); } return; }
   if (ev.t === 'status') {
     t.state = ev.state;
@@ -160,7 +180,7 @@ function onEvent(t, ev) {
   if (ev.t === 'turn_done') { t.attention = false; notify(t, ev.error ? T('Dừng: {0}', ev.error.slice(0, 120)) : T('Xong.')); saveThread(t, true); }
   else saveThread(t);
   if (ev.t === 'permission' || ev.t === 'permission_done' || ev.t === 'turn_done') send('thread:meta', summary(t));
-  if (ev.t === 'turn_done') lastTurnThread[t.engine] = t.id;
+  if (ev.t === 'turn_done') lastTurnThread[Accounts.key(t.engine, t.account)] = t.id;
   if (ev.t === 'turn_done' && t.switchAfterTurn) { const to = t.switchAfterTurn; delete t.switchAfterTurn; setTimeout(() => finishHandoffSwitch(t, to), 200); }
 }
 function notify(t, body) {
@@ -175,6 +195,7 @@ function sweep() {
     if (e.kind === 'claude' && !e.busy && e.io && t && now - (t.updatedAt || 0) > IDLE_MS) e.dispose();
   }
   for (const k of ['codex', 'agy']) if (hubs[k].rpc && hubs[k].idle() && now - lastActive[k] > IDLE_MS) hubs[k].stop();
+  for (const h of extraHubs.values()) if (h.rpc && h.idle() && now - (h.lastActive || 0) > IDLE_MS) h.stop();
 }
 
 // Reads Claude Code's model list from its initialize handshake (no model call, no usage).
@@ -211,13 +232,16 @@ async function refreshModels(engine) {
 }
 
 // A real terminal window running a CLI's own command (login flows stay inside the CLI; we never see credentials).
-function openTerminal(engine, kind) {
+function openTerminal(engine, kind, account) {
   const p = settings.paths[engine];
   if (!p) return false;
   const run = /\.js$/i.test(p) ? ['node', p] : [p];
   const args = { claude: { login: ['auth', 'login'], shell: [] }, codex: { login: ['login'], shell: [] }, agy: { login: ['acp', '--login'], shell: [] } }[engine][kind] || [];
-  const title = 'HARU AI - ' + engine;
-  spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', ...run, ...args], { detached: true, windowsHide: false, cwd: settings.defaults.cwd || process.env.USERPROFILE }).unref();
+  // Another account: its folder through the environment (the new window inherits it); Codex keeps that sign-in in a file.
+  const accEnv = Accounts.env(settings, engine, account);
+  const more = engine === 'codex' && accEnv.CODEX_HOME ? ['-c', 'cli_auth_credentials_store=file'] : [];
+  const title = 'HARU AI - ' + engine + (account && account !== 'main' ? ' - ' + accountName(engine, account) : '');
+  spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', ...run, ...args, ...more], { detached: true, windowsHide: false, cwd: settings.defaults.cwd || process.env.USERPROFILE, env: Object.assign({}, process.env, accEnv) }).unref();
   return true;
 }
 
@@ -302,12 +326,12 @@ async function listFiles(cwd) {
 
 // ---------- IPC ----------
 ipcMain.handle('init', () => ({ settings: publicSettings(), threads: [...threads.values()].map(summary), shared: publicShared() }));
-function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui, planLabels: settings.planLabels || {}, prices: settings.prices || {}, currency: settings.currency || { code: 'USD', rate: 26000 } }; }
+function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui, planLabels: settings.planLabels || {}, accounts: Object.fromEntries(['claude', 'codex', 'agy'].map((e) => [e, Accounts.list(settings, e)])), prices: settings.prices || {}, currency: settings.currency || { code: 'USD', rate: 26000 } }; }
 ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
 ipcMain.handle('thread:create', (_e, opts) => summary(createThread(opts)));
 function createThread(opts) {
   const now = Date.now();
-  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, chrome: !!opts.chrome && opts.engine === 'claude', browser: opts.browser !== false,
+  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, account: opts.account || 'main', chrome: !!opts.chrome && opts.engine === 'claude', browser: opts.browser !== false,
     createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t);
   if (!settings.folders.includes(opts.cwd)) settings.folders.unshift(opts.cwd);
@@ -342,7 +366,7 @@ async function forkThread(t) {
   if (!t.engineSession) throw new Error(T('Luồng chưa có gì để tách nhánh.'));
   let session = t.engineSession, forkNext = false;
   if (t.engine === 'claude') forkNext = true;
-  else if (t.engine === 'codex') { await hubs.codex.ensure(); const r = await hubs.codex.rpc.request('thread/fork', { threadId: t.engineSession, cwd: t.cwd }); session = r.thread.id; }
+  else if (t.engine === 'codex') { const fh = hubFor('codex', t.account); await fh.ensure(); const r = await fh.rpc.request('thread/fork', { threadId: t.engineSession, cwd: t.cwd }); session = r.thread.id; }
   else { await hubs.agy.ensure(); const r = await hubs.agy.rpc.request('session/fork', { sessionId: t.engineSession, cwd: t.cwd, mcpServers: [] }); session = r.sessionId; }
   const now = Date.now();
   const nt = Object.assign(JSON.parse(JSON.stringify(t)), { id: crypto.randomUUID(), title: (t.title || T('Luồng')) + ' ' + T('(nhánh)'), titleSet: true, pinned: false, attention: false,
@@ -384,10 +408,11 @@ function sendMessage(t, msg) {
 // Self-tests (--test-data) may lower the threshold with --limit-warn=<percent>.
 const LIMIT_WARN = (TEST_DATA && Number((process.argv.find((a) => a.startsWith('--limit-warn=')) || '').split('=')[1])) || 90;
 const lastTurnThread = {}; // engine -> id of the thread whose turn ended last
-function checkLimits(engine, data) {
+function checkLimits(ukey, data) {
+  const [engine, account = 'main'] = String(ukey).split(':');
   if (engine === 'claude' || !data || !data.rows) return;
-  const t = threads.get(lastTurnThread[engine]);
-  if (!t || t.engine !== engine) return;
+  const t = threads.get(lastTurnThread[ukey]);
+  if (!t || t.engine !== engine || (t.account || 'main') !== account) return;
   const gemini = /gemini|orchestrator/i.test(t.model || '');
   let worst = null;
   for (const r of data.rows) {
@@ -399,10 +424,10 @@ function checkLimits(engine, data) {
   const status = worst.used >= 100 ? 'rejected' : 'allowed_warning';
   const resetsAt = worst.resetsAt ? Math.round(new Date(worst.resetsAt).getTime() / 1000) : 0;
   // Once per thread, state, window and reset (rounded to 6 hours: a rolling window's reset time drifts).
-  const key = engine + '|' + status + '|' + worst.window + '|' + (worst.group || '') + '|' + Math.round(resetsAt / 21600);
+  const key = engine + '|' + account + '|' + status + '|' + worst.window + '|' + (worst.group || '') + '|' + Math.round(resetsAt / 21600);
   if (t.limitShown === key) return;
   t.limitShown = key;
-  onEvent(t, { t: 'limit', engine, status, window: worst.window, resetsAt, used: worst.used / 100, group: worst.groupName || '' });
+  onEvent(t, { t: 'limit', engine, account, status, window: worst.window, resetsAt, used: worst.used / 100, group: worst.groupName || '' });
 }
 
 // ---------- switching a thread to another tool (when one runs out of usage) ----------
@@ -463,28 +488,29 @@ function projectNotes(t) {
 }
 // 'Write a handoff, then switch': the current tool (still under its limit) writes a short status note as a normal turn;
 // when that turn ends the thread switches, and the note travels with the conversation.
-function handoffSwitch(t, engine) {
+function handoffSwitch(t, engine, account) {
   if (!t || !ENGINE_TITLE[engine] || engine === t.engine) return { error: 'bad request' };
   const e = engines.get(t.id);
   if (t.state === 'running' || (e && e.busy)) return { error: T('Đợi lượt đang chạy xong (hoặc bấm dừng) rồi hãy đổi công cụ.') };
-  t.switchAfterTurn = engine;
+  t.switchAfterTurn = { engine, account: account || '' };
   sendMessage(t, { text: T('[HARU AI] Bạn sắp hết hạn mức nên luồng này sẽ được chuyển sang {0}. Đừng làm thêm việc gì và đừng dùng công cụ. Viết một bản bàn giao ngắn (khoảng 300 từ) cho {0}: 1) mục tiêu của người dùng; 2) những gì đã xong; 3) việc còn lại, theo thứ tự; 4) các quyết định và ràng buộc quan trọng; 5) file đang sửa dở hoặc cần chú ý; 6) điều cần tránh, lỗi đã gặp.', ENGINE_TITLE[engine]), files: [] });
   return { ok: true };
 }
-async function finishHandoffSwitch(t, engine) {
+async function finishHandoffSwitch(t, target) {
+  const to = typeof target === 'string' ? { engine: target } : target; const engine = to.engine;
   // The engine reports itself idle a moment after the turn ends.
   for (let i = 0; i < 40; i++) {
-    const r = switchThreadEngine(t.id, engine);
+    const r = switchThreadEngine(t.id, engine, to.account || undefined);
     if (!r.error) return;
     await new Promise((res) => setTimeout(res, 250));
   }
   onEvent(t, { t: 'notice', message: T('Chưa chuyển được sang {0}. Hãy đổi ô công cụ bên dưới.', ENGINE_TITLE[engine]) });
 }
-ipcMain.handle('thread:handoffSwitch', (_e, id, engine) => handoffSwitch(threads.get(id), engine));
-function switchThreadEngine(id, engine) {
+ipcMain.handle('thread:handoffSwitch', (_e, id, engine, account) => handoffSwitch(threads.get(id), engine, account));
+function switchThreadEngine(id, engine, account) {
   const t = threads.get(id);
   if (!t || !ENGINE_TITLE[engine]) return { error: 'bad request' };
-  if (engine === t.engine) return { summary: summary(t) };
+  if (engine === t.engine) return account && account !== (t.account || 'main') ? switchThreadAccount(id, account) : { summary: summary(t) };
   const e = engines.get(id);
   if (t.state === 'running' || (e && e.busy)) return { error: T('Đợi lượt đang chạy xong (hoặc bấm dừng) rồi hãy đổi công cụ.') };
   if (e) { try { e.dispose(); } catch {} engines.delete(id); }
@@ -493,10 +519,20 @@ function switchThreadEngine(id, engine) {
   if (!t.synced) { t.synced = {}; t.firstEngine = old; }
   if (t.title) t.titleSet = true; // the new tool would otherwise name the thread after the handoff text
   t.sessions[old] = t.engineSession || null;
-  t.engineOpts[old] = { model: t.model, effort: t.effort };
+  t.engineOpts[old] = { model: t.model, effort: t.effort, account: t.account || 'main' };
   t.synced[old] = t.items.length;
   t.engine = engine;
   t.engineSession = t.sessions[engine] || null;
+  t.account = account || (t.engineOpts[engine] || {}).account || 'main';
+  if (!Accounts.list(settings, engine).some((a) => a.id === t.account)) t.account = 'main';
+  // The tool's own session sits in the account folder it last ran in: make it available in this one.
+  if (t.engineSession) {
+    const was = (t.sessionAccount || {})[engine] || 'main';
+    let ok = was === t.account;
+    if (!ok) { try { ok = Accounts.bringSession(engine, Accounts.homeOf(settings, engine, was), Accounts.homeOf(settings, engine, t.account), t.engineSession, t.cwd); } catch { ok = false; } }
+    if (ok) t.sessionAccount = Object.assign({}, t.sessionAccount, { [engine]: t.account });
+    else { t.engineSession = null; t.synced[engine] = 0; }
+  }
   delete t.forkNext;
   const o = t.engineOpts[engine] || {};
   t.model = o.model || (settings.defaults.models || {})[engine] || '';
@@ -510,7 +546,40 @@ function switchThreadEngine(id, engine) {
   send('thread:meta', summary(t));
   return { summary: summary(t) };
 }
-ipcMain.handle('thread:switchEngine', (_e, id, engine) => switchThreadEngine(id, engine));
+ipcMain.handle('thread:switchEngine', (_e, id, engine, account) => switchThreadEngine(id, engine, account));
+// Another account of the same tool: the tool's session goes along (shared folder, or copied), so the conversation
+// carries on whole; if it cannot be found there, the next message carries the conversation instead.
+function switchThreadAccount(id, account) {
+  const t = threads.get(id);
+  if (!t || !Accounts.list(settings, t.engine).some((a) => a.id === account)) return { error: 'bad request' };
+  const cur = t.account || 'main';
+  if (account === cur) return { summary: summary(t) };
+  const e = engines.get(id);
+  if (t.state === 'running' || (e && e.busy)) return { error: T('Đợi lượt đang chạy xong (hoặc bấm dừng) rồi hãy đổi tài khoản.') };
+  if (e) { try { e.dispose(); } catch {} engines.delete(id); }
+  if (t.title) t.titleSet = true;
+  let ok = true;
+  if (t.engineSession) { try { ok = Accounts.bringSession(t.engine, Accounts.homeOf(settings, t.engine, cur), Accounts.homeOf(settings, t.engine, account), t.engineSession, t.cwd); } catch { ok = false; } }
+  t.account = account;
+  const name = accountName(t.engine, account);
+  if (ok) {
+    if (t.engineSession) t.sessionAccount = Object.assign({}, t.sessionAccount, { [t.engine]: account });
+    onEvent(t, { t: 'notice', message: T('Đã chuyển luồng này sang tài khoản {0} của {1}. Phiên làm việc đi theo nguyên vẹn.', name, ENGINE_TITLE[t.engine]) });
+  } else {
+    t.engineSession = null;
+    if (!t.synced) { t.synced = {}; t.firstEngine = t.engine; }
+    t.synced[t.engine] = 0;
+    onEvent(t, { t: 'notice', message: T('Đã chuyển luồng này sang tài khoản {0} của {1}. Không chép được phiên cũ sang tài khoản này, nên tin nhắn tới sẽ gửi kèm cuộc trò chuyện từ đầu.', name, ENGINE_TITLE[t.engine]) });
+  }
+  saveThread(t, true);
+  send('thread:meta', summary(t));
+  return { summary: summary(t) };
+}
+function accountName(engine, id) {
+  const list = Accounts.list(settings, engine); const i = Math.max(0, list.findIndex((a) => a.id === (id || 'main')));
+  return (list[i] && list[i].name) || (i === 0 ? T('chính') : T('số {0}', i + 1));
+}
+ipcMain.handle('thread:switchAccount', (_e, id, account) => switchThreadAccount(id, account));
 ipcMain.handle('stop', (_e, id) => { const st = threads.get(id); if (st) delete st.switchAfterTurn; const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
 ipcMain.handle('shell', (_e, id, command) => { const t = threads.get(id); if (!t || !String(command || '').trim()) return false; runShell(t, String(command).trim()); return true; });
 // Sessions of this folder started outside HARU AI, newest first; inDesk names the HARU AI thread that already has one.
@@ -559,6 +628,43 @@ ipcMain.handle('files:pick', async (_e) => {
   return r.canceled ? [] : r.filePaths;
 });
 // Settings → Appearance and language: { lang, bg: {mode, path, dim}, ui: {hiddenNav} } (each merged into what is saved).
+// ---------- accounts (Settings → Accounts) ----------
+ipcMain.handle('accounts:add', async (_e, engine, existing) => {
+  if (!Accounts.MULTI.includes(engine)) return { error: T('{0} chỉ đăng nhập được một tài khoản trên mỗi máy.', ENGINE_TITLE[engine]) };
+  const all = Accounts.list(settings, engine);
+  if (all.length >= Accounts.MAX) return { error: T('Tối đa {0} tài khoản cho mỗi công cụ.', Accounts.MAX) };
+  let home;
+  if (existing) {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(_e.sender) || win, { properties: ['openDirectory'], title: T('Chọn thư mục tài khoản có sẵn của {0}', ENGINE_TITLE[engine]) });
+    if (r.canceled || !r.filePaths.length) return { cancelled: true };
+    home = r.filePaths[0];
+    if (all.some((a) => path.resolve(a.home || Accounts.defaultHome(engine)).toLowerCase() === path.resolve(home).toLowerCase())) return { error: T('Thư mục này đã là một tài khoản trong danh sách.') };
+  } else {
+    let n = all.length + 1; while (fs.existsSync(path.join(DATA, 'accounts', engine + '-' + n))) n++;
+    home = Accounts.createHome(engine, path.join(DATA, 'accounts', engine + '-' + n));
+  }
+  const id = 'a' + crypto.randomBytes(3).toString('hex');
+  settings.accountList = settings.accountList || {};
+  settings.accountList[engine] = (settings.accountList[engine] || []).concat([{ id, name: '', home, created: !existing }]);
+  saveSettings();
+  return { settings: publicSettings(), id };
+});
+ipcMain.handle('accounts:rename', (_e, engine, id, name) => {
+  name = String(name || '').trim();
+  if (id === 'main') settings.accountNames = Object.assign({}, settings.accountNames, { [engine]: name });
+  else { const a = ((settings.accountList || {})[engine] || []).find((x) => x.id === id); if (a) a.name = name; }
+  saveSettings(); return publicSettings();
+});
+ipcMain.handle('accounts:remove', (_e, engine, id) => {
+  if (id === 'main' || !settings.accountList || !settings.accountList[engine]) return publicSettings();
+  // Threads on it go back to the main account first (their sessions come along); the folder itself is kept.
+  for (const t of threads.values()) if (t.engine === engine && t.account === id) { const r = switchThreadAccount(t.id, 'main'); if (r.error) return { error: r.error }; }
+  settings.accountList[engine] = settings.accountList[engine].filter((x) => x.id !== id);
+  const k = Accounts.key(engine, id);
+  const h = extraHubs.get(k); if (h) { try { h.stop(); } catch {} extraHubs.delete(k); }
+  delete shared.usage[k];
+  saveSettings(); send('shared', publicShared()); return publicSettings();
+});
 ipcMain.handle('settings:ui', (_e, patch) => {
   if (patch.lang) { settings.lang = patch.lang === 'en' ? 'en' : 'vi'; I18n.setLang(settings.lang); }
   if (patch.bg) settings.bg = Object.assign({}, settings.bg, patch.bg);
@@ -643,7 +749,7 @@ function runCostScan() {
   if (costScan) return costScan;
   const script = path.join(__dirname, 'costscan.js').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
   costScan = new Promise((resolve) => {
-    const child = spawn(process.execPath, [script, COST_CACHE], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }), windowsHide: true });
+    const child = spawn(process.execPath, [script, COST_CACHE], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1', COSTSCAN_ROOTS: JSON.stringify(Accounts.logRoots(settings)) }), windowsHide: true });
     let buf = '';
     child.stdout.on('data', (d) => {
       buf += d.toString('utf8'); let i;
@@ -662,11 +768,11 @@ ipcMain.handle('cost:get', (_e, refresh) => {
 ipcMain.handle('prices:set', (_e, prices) => { settings.prices = prices || {}; saveSettings(); return publicSettings(); });
 ipcMain.handle('settings:currency', (_e, cur) => { settings.currency = cur; saveSettings(); return publicSettings(); });
 ipcMain.handle('models:refresh', (_e, engine) => refreshModels(engine));
-ipcMain.handle('usage:get', (_e, engine) => fetchUsage(engine));
-ipcMain.handle('terminal', (_e, engine, kind) => openTerminal(engine, kind));
+ipcMain.handle('usage:get', (_e, engine, account) => fetchUsage(engine, account));
+ipcMain.handle('terminal', (_e, engine, kind, account) => openTerminal(engine, kind, account));
 ipcMain.handle('settings:paths', (_e, paths) => {
   for (const k of ['claude', 'codex', 'agy']) if (paths[k] !== undefined) settings.paths[k] = paths[k];
-  saveSettings(); hubs.codex.stop(); hubs.agy.stop();
+  saveSettings(); hubs.codex.stop(); hubs.agy.stop(); for (const h of extraHubs.values()) { try { h.stop(); } catch {} }
   return publicSettings();
 });
 ipcMain.handle('settings:detect', () => { settings.paths = detect(); saveSettings(); return publicSettings(); });
@@ -733,9 +839,11 @@ async function autosend(file) {
   const job = JSON.parse(fs.readFileSync(file, 'utf8'));
   const now = Date.now();
   // job.thread: continue an existing thread (tests resuming a session after a restart).
-  const t = job.thread ? threads.get(job.thread) : { id: 'selftest-' + now, title: '', engine: job.engine, model: job.model || '', effort: job.effort || '', mode: job.mode || 'ask', cwd: job.cwd, createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
+  const t = job.thread ? threads.get(job.thread) : { id: 'selftest-' + now, title: '', account: job.account || 'main', engine: job.engine, model: job.model || '', effort: job.effort || '', mode: job.mode || 'ask', cwd: job.cwd, createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t); saveThread(t, true);
   // job.switchTo: switch the thread to another tool first (job.model then picks its model).
+  // job.switchAccount: move the thread to another account of the same tool first.
+  if (job.switchAccount) { const r = switchThreadAccount(t.id, job.switchAccount); if (r.error) console.error(r.error); }
   if (job.switchTo) { const r = switchThreadEngine(t.id, job.switchTo); if (r.error) console.error(r.error); if (job.model) t.model = job.model; if (job.effort !== undefined) t.effort = job.effort; }
   send('debug:open', t.id);
   await new Promise((r) => setTimeout(r, 800));
@@ -880,6 +988,6 @@ else {
   app.on('before-quit', () => {
     for (const t of threads.values()) saveThread(t, true);
     for (const e of engines.values()) { try { e.dispose(); } catch {} }
-    hubs.codex.stop(); hubs.agy.stop();
+    hubs.codex.stop(); hubs.agy.stop(); for (const h of extraHubs.values()) { try { h.stop(); } catch {} }
   });
 }

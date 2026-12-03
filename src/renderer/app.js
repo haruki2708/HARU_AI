@@ -442,7 +442,7 @@ function flush() {
 }
 desk.on('thread:meta', (sum) => {
   S.threads.set(sum.id, sum);
-  if (S.current && !S.current.draft && S.current.id === sum.id && sum.engine !== S.current.engine) { openThread(sum.id, true); sidebarSoon(); return; }
+  if (S.current && !S.current.draft && S.current.id === sum.id && (sum.engine !== S.current.engine || (sum.account || 'main') !== (S.current.account || 'main'))) { openThread(sum.id, true); sidebarSoon(); return; }
   if (S.current && !S.current.draft && S.current.id === sum.id) {
     Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned, chrome: sum.chrome, browser: sum.browser });
     $('modeSel').value = S.current.mode || 'ask';
@@ -484,16 +484,23 @@ function modeName(m) { return ({ ask: tr('Hỏi trước khi làm'), edits: tr('
 // Antigravity's ACP server offers no auto mode; Codex's auto is its auto review.
 const MODES_FOR = { claude: ['ask', 'edits', 'plan', 'auto', 'all'], codex: ['ask', 'edits', 'plan', 'auto', 'all'], agy: ['ask', 'edits', 'plan', 'all'] };
 // Switching the thread to another tool keeps the conversation; main sends the new tool the part it missed.
-async function switchEngine(engine) {
+async function switchAccount(account) {
+  const t = S.current; if (!t || t.draft || account === (t.account || 'main')) return;
+  const r = await desk.invoke('thread:switchAccount', t.id, account);
+  if (r.error) { toast(r.error, 5000); syncComposer(); return; }
+  await openThread(t.id, true);
+  toast(tr('Đã chuyển sang tài khoản {0}. Gõ tiếp như bình thường.', accName(t.engine, account)), 4000);
+}
+async function switchEngine(engine, account) {
   const t = S.current; if (!t || t.draft || engine === t.engine) return;
-  const r = await desk.invoke('thread:switchEngine', t.id, engine);
+  const r = await desk.invoke('thread:switchEngine', t.id, engine, account);
   if (r.error) { toast(r.error, 5000); syncComposer(); return; }
   await openThread(t.id, true);
   toast(tr('Đã chuyển sang {0}. Gõ tiếp như bình thường.', ENGINE_NAME[engine]), 4000);
 }
-async function handoffSwitch(engine) {
+async function handoffSwitch(engine, account) {
   const t = S.current; if (!t || t.draft) return;
-  const r = await desk.invoke('thread:handoffSwitch', t.id, engine);
+  const r = await desk.invoke('thread:handoffSwitch', t.id, engine, account);
   if (r.error) return toast(r.error, 5000);
   toast(tr('Đang nhờ {0} ghi bàn giao; xong sẽ tự chuyển sang {1}.', ENGINE_NAME[t.engine], ENGINE_NAME[engine]), 5000);
 }
@@ -504,16 +511,21 @@ function limitBar(it) {
   const when = it.resetsAt ? new Date(it.resetsAt * 1000).toLocaleString(I18n.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
   const pct = typeof it.used === 'number' ? ' (' + Math.round(it.used * 100) + '%)' : '';
   const winText = win + (it.group ? ' (' + it.group + ')' : '');
-  const msg = it.status === 'rejected' ? tr('{0} đã hết hạn mức {1}. Dùng lại lúc {2}.', ENGINE_NAME[it.engine], winText, when || '?') : tr('{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.', ENGINE_NAME[it.engine], winText, pct, when || '?');
+  const who = ENGINE_NAME[it.engine] + (accountsOf(it.engine).length > 1 ? ' (' + tr('tài khoản {0}', accName(it.engine, it.account)) + ')' : '');
+  const msg = it.status === 'rejected' ? tr('{0} đã hết hạn mức {1}. Dùng lại lúc {2}.', who, winText, when || '?') : tr('{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.', who, winText, pct, when || '?');
   box.append(el('span', 'lb-text', '⚠ ' + msg));
-  if (S.current && !S.current.draft && S.current.engine === it.engine) {
+  if (S.current && !S.current.draft && S.current.engine === it.engine && (S.current.account || 'main') === (it.account || 'main')) {
+    // Same tool, another account: the session moves along whole, nothing to hand over. Accounts known to be near
+    // their own limit (90 %+) are left out.
+    const mates = accountsOf(it.engine).filter((a) => a.id !== (it.account || 'main') && !(((S.shared.usage || {})[accKey(it.engine, a.id)] || {}).rows || []).some((r) => r.used >= 90));
+    for (const a of mates) { const b = el('button', 'btn small primary', tr('Chuyển sang tài khoản {0}', accName(it.engine, a.id))); b.title = tr('Cùng {0}, tài khoản khác: phiên làm việc đi theo nguyên vẹn.', ENGINE_NAME[it.engine]); b.onclick = () => switchAccount(a.id); box.append(b); }
     const others = { claude: ['agy', 'codex'], agy: ['claude', 'codex'], codex: ['claude', 'agy'] }[it.engine] || ['agy', 'codex'];
     if (it.status === 'rejected') {
       for (const e of others) { const b = el('button', 'btn small', tr('Chuyển sang {0}', ENGINE_NAME[e])); b.onclick = () => switchEngine(e); box.append(b); }
     } else {
       // Still under the limit: let the current tool write a short handoff first, then switch by itself.
       for (const e of others) {
-        const b = el('button', 'btn small primary', tr('Ghi bàn giao rồi chuyển sang {0}', ENGINE_NAME[e]));
+        const b = el('button', 'btn small' + (mates.length ? '' : ' primary'), tr('Ghi bàn giao rồi chuyển sang {0}', ENGINE_NAME[e]));
         b.title = tr('{0} ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.', ENGINE_NAME[it.engine]);
         b.onclick = () => handoffSwitch(e); box.append(b);
       }
@@ -530,6 +542,14 @@ function syncComposer(fromShared) {
   engineSel.value = t.engine;
   const runningNow = !t.draft && summaryOf() && summaryOf().state === 'running';
   engineSel.disabled = !!runningNow;
+  const accSel = $('accountSel'), accs = accountsOf(t.engine);
+  accSel.textContent = '';
+  for (const a of accs) accSel.append(new Option(accName(t.engine, a.id) + (planOf(t.engine, a.id) ? ' · ' + planOf(t.engine, a.id) : ''), a.id));
+  if (!accs.some((a) => a.id === t.account)) t.account = 'main';
+  accSel.value = t.account || 'main';
+  accSel.classList.toggle('hidden', accs.length < 2);
+  accSel.disabled = !!runningNow;
+  accSel.title = runningNow ? tr('Đợi lượt đang chạy xong rồi hãy đổi tài khoản') : tr('Tài khoản dùng cho luồng này; đổi giữa chừng thì phiên làm việc đi theo');
   engineSel.title = t.draft ? tr('Công cụ') : runningNow ? tr('Đợi lượt đang chạy xong rồi hãy đổi công cụ') : tr('Đổi công cụ cho luồng này (ví dụ khi Claude hết hạn mức): công cụ mới nhận kèm phần trò chuyện trước đó');
   const models = S.shared.models[t.engine] || [];
   modelSel.textContent = '';
@@ -560,8 +580,10 @@ function syncComposer(fromShared) {
 async function changeOption(key, value) {
   const t = S.current;
   if (key === 'engine' && !t.draft) return switchEngine(value);
+  if (key === 'account' && !t.draft) return switchAccount(value);
+  if (key === 'account') { t.account = value; return syncComposer(); }
   t[key] = value;
-  if (key === 'engine') { const d = S.settings.defaults; t.model = d.models[value] || ''; t.effort = d.efforts[value] || ''; }
+  if (key === 'engine') { const d = S.settings.defaults; t.model = d.models[value] || ''; t.effort = d.efforts[value] || ''; t.account = 'main'; }
   if (key === 'model') { const m = (S.shared.models[t.engine] || []).find((x) => x.id === value); if (m && m.efforts && m.efforts.length && !m.efforts.includes(t.effort)) t.effort = m.efforts.includes('medium') ? 'medium' : m.efforts[0]; }
   if (key === 'engine' && value !== 'claude') t.chrome = false;
   if (!t.draft) await desk.invoke('thread:update', t.id, { model: t.model, effort: t.effort, mode: t.mode, chrome: !!t.chrome, browser: t.browser !== false });
@@ -580,7 +602,7 @@ async function send() {
   if (!text && !S.files.length) { if (sum && sum.state === 'running') desk.invoke('stop', t.id); return; }
   if (t.draft) {
     if (!t.cwd) { toast(tr('Chọn thư mục làm việc trước.')); return pickDraftFolder(); }
-    const created = await desk.invoke('thread:create', { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, chrome: !!t.chrome, browser: t.browser !== false });
+    const created = await desk.invoke('thread:create', { engine: t.engine, account: t.account || 'main', model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, chrome: !!t.chrome, browser: t.browser !== false });
     S.threads.set(created.id, created);
     S.settings.defaults = Object.assign(S.settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
     S.settings.defaults.models[t.engine] = t.model; if (t.effort) S.settings.defaults.efforts[t.engine] = t.effort;
@@ -599,13 +621,18 @@ async function send() {
 function shortLabel(label) { return String(label).replace(/\s*\(.*\)\s*/, '').replace(tr('Phiên hiện tại'), tr('Phiên')).replace(tr('Cả tuần'), tr('Tuần')).replace(tr('Giới hạn') + ' ', ''); }
 // The plan a tool reports (Claude Max, Codex Plus…), or else the one the owner typed in Settings → Accounts
 // (Antigravity does not report its plan).
-function planOf(e) { const u = (S.shared.usage || {})[e] || {}; return u.plan || String(((S.settings || {}).planLabels || {})[e] || '').trim(); }
+// Accounts of a tool (main first) and their display names: "Claude Code · Work", or "chính" / "số 2" when unnamed.
+function accountsOf(e) { return ((S.settings || {}).accounts || {})[e] || [{ id: 'main', name: '' }]; }
+function accKey(e, id) { return !id || id === 'main' ? e : e + ':' + id; }
+function accName(e, id) { const l = accountsOf(e); const i = Math.max(0, l.findIndex((a) => a.id === (id || 'main'))); return (l[i] && l[i].name) || (i === 0 ? tr('chính') : tr('số {0}', i + 1)); }
+function planOf(e, id) { const k = accKey(e, id); const u = (S.shared.usage || {})[k] || {}; return u.plan || String(((S.settings || {}).planLabels || {})[k] || '').trim(); }
 function renderUsage() {
   const bar = $('usageBar'); bar.textContent = '';
   const e = S.current && S.current.engine;
-  const u = e && (S.shared.usage || {})[e];
+  const acc = S.current && S.current.account;
+  const u = e && (S.shared.usage || {})[accKey(e, acc)];
   if (!u || !u.rows || !u.rows.length) { bar.classList.add('hidden'); return; }
-  bar.append(el('span', '', ENGINE_NAME[e] + (planOf(e) ? ' ' + planOf(e) : '')));
+  bar.append(el('span', '', ENGINE_NAME[e] + (accountsOf(e).length > 1 ? ' · ' + accName(e, acc) : '') + (planOf(e, acc) ? ' ' + planOf(e, acc) : '')));
   for (const row of u.rows) {
     const s = el('span', row.severity === 'normal' ? '' : row.severity, shortLabel(row.label) + ' ' + row.used + '%');
     s.title = row.label + (row.resetsAt ? ' · ' + fmtReset(row.resetsAt) : '');

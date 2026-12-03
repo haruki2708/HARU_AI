@@ -31,13 +31,16 @@ const INIT_PROMPT = 'Generate a file named AGENTS.md that serves as a contributo
   'invent commands that the project does not have. If AGENTS.md already exists, improve it instead of replacing what is still right.';
 
 class CodexHub {
-  constructor(settings, shared) { this.settings = settings; this.shared = shared; this.rpc = null; this.ready = null; this.threads = new Map(); this.loaded = new Set(); }
+  // opts.account / opts.env: another account (its own CODEX_HOME); its figures go under usageKey ('codex:<id>').
+  constructor(settings, shared, opts) { opts = opts || {}; this.account = opts.account || 'main'; this.extraEnv = opts.env || {}; this.usageKey = this.account === 'main' ? 'codex' : 'codex:' + this.account; this.settings = settings; this.shared = shared; this.rpc = null; this.ready = null; this.threads = new Map(); this.loaded = new Set(); }
   _launch() {
     const p = this.settings.paths.codex;
     // The npm install is a JS launcher (codex.js) that runs the native binary; run it with our own Node-free path:
     // Electron's binary can act as Node (ELECTRON_RUN_AS_NODE) so no separate Node install is needed.
-    if (/\.js$/i.test(p)) return { exe: process.execPath, args: [p, 'app-server'], env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }) };
-    return { exe: p, args: ['app-server'], env: process.env };
+    // Another account: its own folder (CODEX_HOME) with the sign-in kept in a file there, as the lanes do.
+    const more = this.extraEnv.CODEX_HOME ? ['-c', 'cli_auth_credentials_store=file'] : [];
+    if (/\.js$/i.test(p)) return { exe: process.execPath, args: [p, 'app-server', ...more], env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }, this.extraEnv) };
+    return { exe: p, args: ['app-server', ...more], env: Object.assign({}, process.env, this.extraEnv) };
   }
   ensure() {
     if (this.rpc && !this.rpc.io.exited) return this.ready;
@@ -62,15 +65,15 @@ class CodexHub {
       this.shared.setCommands('codex', CODEX_COMMANDS.concat(this.skills || []));
       rpc.request('account/read', {}).then((r) => {
         const a = r && (r.account || r);
-        if (a) this.shared.setAccount('codex', [a.type || a.authMode, a.planType, a.email].filter(Boolean).join(' · ') || T('đã đăng nhập'));
-        else this.shared.setAccount('codex', T('chưa đăng nhập'));
+        if (a) this.shared.setAccount(this.usageKey, [a.type || a.authMode, a.planType, a.email].filter(Boolean).join(' · ') || T('đã đăng nhập'));
+        else this.shared.setAccount(this.usageKey, T('chưa đăng nhập'));
       }).catch(() => {});
     })();
     return this.ready;
   }
   _notify(method, params) {
-    if (method === 'account/rateLimits/updated') { this.shared.setUsageData('codex', U.fromCodex({ rateLimits: params.rateLimits || params })); return; }
-    if (method === 'account/updated' && params.authMode) { this.shared.setAccount('codex', [params.authMode, params.planType].filter(Boolean).join(' · ')); return; }
+    if (method === 'account/rateLimits/updated') { this.shared.setUsageData(this.usageKey, U.fromCodex({ rateLimits: params.rateLimits || params })); return; }
+    if (method === 'account/updated' && params.authMode) { this.shared.setAccount(this.usageKey, [params.authMode, params.planType].filter(Boolean).join(' · ')); return; }
     const eng = params.threadId && this.threads.get(params.threadId);
     if (eng) eng._notify(method, params);
   }
@@ -223,7 +226,7 @@ class CodexEngine {
       case 'turn/completed': {
         const turn = p.turn || {};
         this.busy = false; this.turnId = null;
-        if (this.hub.rpc) this.hub.rpc.request('account/rateLimits/read', {}).then((r) => this.shared.setUsageData('codex', U.fromCodex(r))).catch(() => {});
+        if (this.hub.rpc) this.hub.rpc.request('account/rateLimits/read', {}).then((r) => this.shared.setUsageData(this.hub.usageKey || 'codex', U.fromCodex(r))).catch(() => {});
         this.emit({ t: 'turn_done', ms: turn.durationMs || C.ms(this.turnStart), error: turn.status === 'failed' ? (turn.error && turn.error.message || T('lỗi')) : (turn.status === 'interrupted' ? T('Đã dừng.') : '') });
         return this.emit({ t: 'status', state: 'idle' });
       }

@@ -11,7 +11,7 @@ const path = require('node:path');
 const os = require('node:os');
 
 const CACHE = process.argv[2];
-const VERSION = 2;
+const VERSION = 3; // 3: Codex reports deduplicated across account folders (full rescan once)
 const CHUNK = 32 * 1024 * 1024;
 // Price tiers by request size: Claude Haiku 5.5 above 100K prompt tokens, OpenAI above 272K input tokens.
 const LONG = [[/haiku-5-5/, 100000], [/^gpt-/, 272000]];
@@ -66,7 +66,7 @@ function claudeLine(c, line) {
   const size = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   add(c, day(m.timestamp), 'claude', model, size, { in: u.input_tokens, out: u.output_tokens, cr: u.cache_read_input_tokens, cw5: w5, cw1h: w1h });
 }
-function codexLine(c, st, line) {
+function codexLine(c, st, line, file) {
   if (line.indexOf('"turn_context"') >= 0) {
     try { const m = JSON.parse(line); if (m.payload && m.payload.model) st.model = m.payload.model; } catch {}
     return;
@@ -77,6 +77,7 @@ function codexLine(c, st, line) {
   const total = info.total_token_usage && info.total_token_usage.total_tokens;
   if (total !== undefined && total === st.lastTotal) return; // the same report again
   st.lastTotal = total;
+  if (file && m.timestamp) { const k = 'cx:' + path.basename(file) + ':' + m.timestamp + ':' + total; if (c.seen[k]) return; c.seen[k] = 1; }
   const l = info.last_token_usage;
   const cached = l.cached_input_tokens || 0;
   // OpenAI's input count includes the cached part; output includes reasoning.
@@ -86,10 +87,12 @@ function codexLine(c, st, line) {
 function main() {
   const c = load();
   const files = [];
-  const claudeRoot = path.join(os.homedir(), '.claude', 'projects');
-  const codexRoot = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
-  const list = []; walk(claudeRoot, list); for (const f of list) files.push(['claude', f]);
-  const list2 = []; walk(codexRoot, list2); for (const f of list2) files.push(['codex', f]);
+  // Every account's folders (HARU AI passes them; each real folder once), else the tools' default folders.
+  let roots = null; try { roots = JSON.parse(process.env.COSTSCAN_ROOTS || 'null'); } catch {}
+  const claudeRoots = (roots && roots.claude && roots.claude.length) ? roots.claude : [path.join(os.homedir(), '.claude', 'projects')];
+  const codexRoots = (roots && roots.codex && roots.codex.length) ? roots.codex : [path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions')];
+  for (const r of claudeRoots) { const list = []; walk(r, list); for (const f of list) files.push(['claude', f]); }
+  for (const r of codexRoots) { const list = []; walk(r, list); for (const f of list) files.push(['codex', f]); }
   const work = [];
   let totalBytes = 0;
   for (const [engine, f] of files) {
@@ -104,7 +107,7 @@ function main() {
   for (const [engine, f, st, size] of work) {
     const start = st.off;
     try {
-      st.off = readNew(f, st.off, size, (line) => (engine === 'claude' ? claudeLine(c, line) : codexLine(c, st, line)));
+      st.off = readNew(f, st.off, size, (line) => (engine === 'claude' ? claudeLine(c, line) : codexLine(c, st, line, f)));
     } catch (e) { process.stdout.write(JSON.stringify({ error: f + ': ' + e.message }) + '\n'); }
     done += size - start;
     const p = totalBytes ? Math.min(1, done / totalBytes) : 1;
