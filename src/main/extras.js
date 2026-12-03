@@ -64,8 +64,9 @@ function setup(ctx) {
     const list = tasks();
     if (!task.id) task.id = crypto.randomUUID();
     const i = list.findIndex((x) => x.id === task.id);
-    // A changed schedule should not fire for a time already passed today.
-    if (i < 0) task.lastRun = task.lastRun || Date.now(); else task.lastRun = list[i].lastRun;
+    // A new, rescheduled or re-enabled task must not fire for a time already passed today.
+    const changed = i < 0 || JSON.stringify(list[i].schedule) !== JSON.stringify(task.schedule) || !!list[i].enabled !== !!task.enabled;
+    task.lastRun = changed ? Date.now() : list[i].lastRun;
     if (i >= 0) list[i] = task; else list.push(task);
     saveSettings(); return list;
   });
