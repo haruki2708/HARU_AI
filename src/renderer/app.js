@@ -503,17 +503,18 @@ function limitBar(it) {
   const win = { five_hour: tr('5 giờ'), seven_day: tr('tuần'), seven_day_opus: tr('tuần (Opus)'), seven_day_sonnet: tr('tuần (Sonnet)') }[it.window] || it.window || '';
   const when = it.resetsAt ? new Date(it.resetsAt * 1000).toLocaleString(I18n.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
   const pct = typeof it.used === 'number' ? ' (' + Math.round(it.used * 100) + '%)' : '';
-  const msg = it.status === 'rejected' ? tr('{0} đã hết hạn mức {1}. Dùng lại lúc {2}.', ENGINE_NAME[it.engine], win, when || '?') : tr('{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.', ENGINE_NAME[it.engine], win, pct, when || '?');
+  const winText = win + (it.group ? ' (' + it.group + ')' : '');
+  const msg = it.status === 'rejected' ? tr('{0} đã hết hạn mức {1}. Dùng lại lúc {2}.', ENGINE_NAME[it.engine], winText, when || '?') : tr('{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.', ENGINE_NAME[it.engine], winText, pct, when || '?');
   box.append(el('span', 'lb-text', '⚠ ' + msg));
   if (S.current && !S.current.draft && S.current.engine === it.engine) {
-    const others = ['agy', 'codex', 'claude'].filter((e) => e !== it.engine).slice(0, 2);
+    const others = { claude: ['agy', 'codex'], agy: ['claude', 'codex'], codex: ['claude', 'agy'] }[it.engine] || ['agy', 'codex'];
     if (it.status === 'rejected') {
       for (const e of others) { const b = el('button', 'btn small', tr('Chuyển sang {0}', ENGINE_NAME[e])); b.onclick = () => switchEngine(e); box.append(b); }
     } else {
       // Still under the limit: let the current tool write a short handoff first, then switch by itself.
       for (const e of others) {
         const b = el('button', 'btn small primary', tr('Ghi bàn giao rồi chuyển sang {0}', ENGINE_NAME[e]));
-        b.title = tr('Claude ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.');
+        b.title = tr('{0} ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.', ENGINE_NAME[it.engine]);
         b.onclick = () => handoffSwitch(e); box.append(b);
       }
       const now = el('span', 'lb-now'); now.append(document.createTextNode(tr('hoặc chuyển ngay:') + ' '));

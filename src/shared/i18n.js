@@ -465,7 +465,7 @@
     "[HARU AI] Bạn sắp hết hạn mức nên luồng này sẽ được chuyển sang {0}. Đừng làm thêm việc gì và đừng dùng công cụ. Viết một bản bàn giao ngắn (khoảng 300 từ) cho {0}: 1) mục tiêu của người dùng; 2) những gì đã xong; 3) việc còn lại, theo thứ tự; 4) các quyết định và ràng buộc quan trọng; 5) file đang sửa dở hoặc cần chú ý; 6) điều cần tránh, lỗi đã gặp.": "[HARU AI] You are close to your usage limit, so this thread will be switched to {0}. Do no more work and use no tools. Write a short handoff (about 300 words) for {0}: 1) the user's goal; 2) what is done; 3) what is left, in order; 4) important decisions and constraints; 5) files half-changed or needing care; 6) things to avoid, errors met.",
     "Chưa chuyển được sang {0}. Hãy đổi ô công cụ bên dưới.": "Could not switch to {0}. Change the tool menu below.",
     "Ghi bàn giao rồi chuyển sang {0}": "Write a handoff, then switch to {0}",
-    "Claude ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.": "Claude writes a short note of what is done, what is left and the decisions, then the thread switches by itself. Uses very little of the limit.",
+    "{0} ghi ngắn việc đã xong, việc còn lại và các quyết định, rồi luồng tự chuyển. Tốn rất ít hạn mức.": "{0} writes a short note of what is done, what is left and the decisions, then the thread switches by itself. Uses very little of the limit.",
     "hoặc chuyển ngay:": "or switch now:",
     "Đang nhờ {0} ghi bàn giao; xong sẽ tự chuyển sang {1}.": "{0} is writing the handoff; the thread switches to {1} when it is done.",
     "HARU AI đã nhờ {0} viết bản bàn giao bên dưới; yêu cầu đó không dành cho bạn.": "HARU AI asked {0} to write the handoff below; that request is not meant for you."

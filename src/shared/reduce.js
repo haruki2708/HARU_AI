@@ -75,7 +75,7 @@
         break;
       case 'error': items.push({ k: 'err', text: ev.message }); break;
       case 'notice': items.push({ k: 'notice', text: ev.message }); break;
-      case 'limit': items.push({ k: 'limit', engine: ev.engine, status: ev.status, window: ev.window, resetsAt: ev.resetsAt, used: ev.used }); break;
+      case 'limit': items.push({ k: 'limit', engine: ev.engine, status: ev.status, window: ev.window, resetsAt: ev.resetsAt, used: ev.used, group: ev.group || '' }); break;
     }
     return thread;
   }

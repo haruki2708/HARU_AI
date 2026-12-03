@@ -63,6 +63,7 @@ const shared = {
     const old = this.usage[engine] || {};
     if (!data.error || !old.rows) this.usage[engine] = Object.assign({}, data, { plan: data.plan || old.plan || '', notes: data.notes && data.notes.length ? data.notes : (old.notes || []) });
     send('shared', publicShared());
+    checkLimits(engine, data);
   },
   // Antigravity's token counts per turn (its own logs are not readable), for the cost page.
   recordUsage(engine, model, u) {
@@ -159,6 +160,7 @@ function onEvent(t, ev) {
   if (ev.t === 'turn_done') { t.attention = false; notify(t, ev.error ? T('Dừng: {0}', ev.error.slice(0, 120)) : T('Xong.')); saveThread(t, true); }
   else saveThread(t);
   if (ev.t === 'permission' || ev.t === 'permission_done' || ev.t === 'turn_done') send('thread:meta', summary(t));
+  if (ev.t === 'turn_done') lastTurnThread[t.engine] = t.id;
   if (ev.t === 'turn_done' && t.switchAfterTurn) { const to = t.switchAfterTurn; delete t.switchAfterTurn; setTimeout(() => finishHandoffSwitch(t, to), 200); }
 }
 function notify(t, body) {
@@ -375,6 +377,34 @@ function sendMessage(t, msg) {
   Promise.resolve().then(() => engineFor(t).send({ text: toModel, files })).catch((err) => onEvent(t, { t: 'error', message: String(err && err.message || err) }));
   return true;
 }
+// ---------- usage limits of Antigravity and Codex ----------
+// Claude Code reports its own limit during a turn (engines/claude.js). Antigravity and Codex have their usage read after
+// each turn; past LIMIT_WARN % of a window, the thread whose turn just ended shows the same bar (warning, or used up at
+// 100 %). Antigravity counts per model group, so only the group of the thread's model counts.
+// Self-tests (--test-data) may lower the threshold with --limit-warn=<percent>.
+const LIMIT_WARN = (TEST_DATA && Number((process.argv.find((a) => a.startsWith('--limit-warn=')) || '').split('=')[1])) || 90;
+const lastTurnThread = {}; // engine -> id of the thread whose turn ended last
+function checkLimits(engine, data) {
+  if (engine === 'claude' || !data || !data.rows) return;
+  const t = threads.get(lastTurnThread[engine]);
+  if (!t || t.engine !== engine) return;
+  const gemini = /gemini|orchestrator/i.test(t.model || '');
+  let worst = null;
+  for (const r of data.rows) {
+    if (typeof r.used !== 'number' || !r.window) continue;
+    if (engine === 'agy' && r.group && (r.group === 'gemini') !== gemini) continue;
+    if (r.used >= LIMIT_WARN && (!worst || r.used > worst.used)) worst = r;
+  }
+  if (!worst) return;
+  const status = worst.used >= 100 ? 'rejected' : 'allowed_warning';
+  const resetsAt = worst.resetsAt ? Math.round(new Date(worst.resetsAt).getTime() / 1000) : 0;
+  // Once per thread, state, window and reset (rounded to 6 hours: a rolling window's reset time drifts).
+  const key = engine + '|' + status + '|' + worst.window + '|' + (worst.group || '') + '|' + Math.round(resetsAt / 21600);
+  if (t.limitShown === key) return;
+  t.limitShown = key;
+  onEvent(t, { t: 'limit', engine, status, window: worst.window, resetsAt, used: worst.used / 100, group: worst.groupName || '' });
+}
+
 // ---------- switching a thread to another tool (when one runs out of usage) ----------
 // The thread keeps its items; each tool keeps its own session (t.sessions). t.synced[engine] counts the items that tool
 // has seen, so the first message after a switch carries the part it missed (handoffFor), built from the items without
@@ -725,6 +755,7 @@ async function autosend(file) {
       setTimeout(() => engines.get(t.id).answer(ev.reqId, o.id), 300);
     }
     if (ev.t === 'turn_done') {
+      if (job.waitAfter) await new Promise((r) => setTimeout(r, job.waitAfter)); // e.g. for the usage read after a turn
       await shoot('selftest_done.png');
       const report = {};
       // job.rewind: file rewind to before the first message (dry run, then real); job.checkFile: does it exist after.

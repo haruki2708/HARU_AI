@@ -61,7 +61,7 @@ function fromCodex(r) {
   for (const [key, w] of [['primary', rl.primary], ['secondary', rl.secondary]]) {
     if (!w || w.usedPercent === undefined || w.usedPercent === null) continue;
     const used = Math.round(w.usedPercent);
-    out.rows.push({ label: T('Giới hạn {0}', windowName(w.windowDurationMins)).trim(), sub: key === 'primary' ? '' : T('Giới hạn phụ'), used, resetsAt: w.resetsAt ? new Date(w.resetsAt * 1000).toISOString() : '', severity: severity(used) });
+    out.rows.push({ window: !w.windowDurationMins ? '' : w.windowDurationMins <= 300 ? 'five_hour' : 'seven_day', label: T('Giới hạn {0}', windowName(w.windowDurationMins)).trim(), sub: key === 'primary' ? '' : T('Giới hạn phụ'), used, resetsAt: w.resetsAt ? new Date(w.resetsAt * 1000).toISOString() : '', severity: severity(used) });
   }
   const resets = r && r.rateLimitResetCredits;
   if (resets && resets.availableCount) out.notes.push(T('Còn {0} lượt làm mới giới hạn miễn phí (dùng trong app Codex)', resets.availableCount));
@@ -78,7 +78,8 @@ function fromAgy(j) {
     for (const b of g.buckets || []) {
       const used = Math.round((1 - (b.remaining_fraction !== undefined ? b.remaining_fraction : 1)) * 100);
       const never = !b.reset_time || /^1970/.test(b.reset_time);
-      out.rows.push({ label: group + ' · ' + (b.window === 'weekly' ? T('tuần') : b.window === '5h' ? T('{0} giờ', 5) : b.window), sub: never ? T('Chưa dùng trong khung này') : '', used,
+      out.rows.push({ group: /^gemini/i.test(g.name) ? 'gemini' : 'other', groupName: group, window: b.window === 'weekly' ? 'seven_day' : b.window === '5h' ? 'five_hour' : '',
+        label: group + ' · ' + (b.window === 'weekly' ? T('tuần') : b.window === '5h' ? T('{0} giờ', 5) : b.window), sub: never ? T('Chưa dùng trong khung này') : '', used,
         resetsAt: never ? '' : b.reset_time, severity: severity(used), hint: g.description || '' });
     }
   }
