@@ -22,6 +22,7 @@
   </aside>
   <div id="resizer"></div>
   <main id="main">
+    <div id="computerBanner" class="banner hidden"><span id="bannerText"></span><span class="grow"></span><button id="stopAllBtn" class="btn">Dừng tất cả (Ctrl+Alt+End)</button></div>
     <header id="head">
       <input id="title" placeholder="Luồng mới" spellcheck="false">
       <span id="engineBadge" class="badge"></span>
@@ -52,6 +53,8 @@
             <option value="plan">Chỉ lập kế hoạch</option>
             <option value="all">Tự duyệt tất cả</option>
           </select>
+          <button id="computerBtn" class="toggle" title="Điều khiển máy tính: cho AI chụp màn hình, bấm chuột và gõ phím trên máy này (riêng luồng này)">🖥 Máy tính</button>
+          <button id="chromeBtn" class="toggle" title="Cho Claude điều khiển Chrome qua tiện ích Claude in Chrome">🌐 Chrome</button>
           <span class="grow"></span>
           <span id="runState"></span>
           <button id="sendBtn" class="send" title="Gửi (Enter)">➤</button>

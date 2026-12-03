@@ -42,9 +42,24 @@ function prettyCommand(cmd) {
 }
 
 // One line saying what a tool call does, for the card title.
+const COMPUTER_TITLE = {
+  screenshot: () => 'Chụp màn hình', click: (a) => (a.clicks === 2 ? 'Nhấp đúp' : a.button === 'right' ? 'Nhấp phải' : 'Bấm chuột') + ' tại ' + a.x + ', ' + a.y,
+  move_mouse: (a) => 'Rê chuột tới ' + a.x + ', ' + a.y, drag: (a) => 'Kéo từ ' + a.from_x + ', ' + a.from_y + ' tới ' + a.to_x + ', ' + a.to_y,
+  scroll: (a) => 'Cuộn ' + (a.down || 0) + ' nấc tại ' + a.x + ', ' + a.y, type_text: (a) => 'Gõ: ' + String(a.text || '').slice(0, 60),
+  press_keys: (a) => 'Nhấn phím ' + a.keys, wait: (a) => 'Chờ ' + (a.seconds || 1) + ' giây', cursor_position: () => 'Xem vị trí chuột',
+};
+// The AI Desk computer tools, whatever prefix the engine puts on them (mcp__aidesk_computer__click, aidesk_computer.click…).
+function computerTool(name) {
+  const m = /aidesk[_-]computer[^a-z]*([a-z_]+)$/i.exec(String(name || ''));
+  return m && COMPUTER_TITLE[m[1]] ? m[1] : null;
+}
+
 function toolTitle(name, input) {
   input = input || {};
   const n = String(name || '');
+  const ct = computerTool(n);
+  if (ct) return { kind: 'computer', title: COMPUTER_TITLE[ct](input) };
+  if (/^mcp__claude-in-chrome__/.test(n)) return { kind: 'web', title: 'Chrome: ' + n.replace('mcp__claude-in-chrome__', '') + (input.url ? ' ' + input.url : '') };
   const file = input.file_path || input.path || input.notebook_path || '';
   if (/^(Bash|PowerShell|shell|exec)/i.test(n)) return { kind: 'cmd', title: input.description || input.command || n };
   if (/^(Edit|MultiEdit|Write|NotebookEdit)$/i.test(n)) return { kind: 'edit', title: (n === 'Write' ? 'Ghi ' : 'Sửa ') + file };
@@ -64,4 +79,4 @@ function editDiff(name, input) {
   return null;
 }
 
-module.exports = { splitFiles, withFileList, shortJson, ms, toolTitle, editDiff, imageType, prettyCommand };
+module.exports = { splitFiles, withFileList, shortJson, ms, toolTitle, editDiff, imageType, prettyCommand, computerTool, COMPUTER_TITLE };

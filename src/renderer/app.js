@@ -149,7 +149,7 @@ function renderItem(it, i) {
   }
   return wrap;
 }
-const TOOL_ICON = { cmd: '❯', edit: '✎', read: '📄', search: '🔍', web: '🌐', agent: '🤖', todo: '☑', other: '⚙' };
+const TOOL_ICON = { cmd: '❯', edit: '✎', read: '📄', search: '🔍', web: '🌐', agent: '🤖', todo: '☑', computer: '🖱', other: '⚙' };
 function toolCard(it) {
   const d = el('details', 'card');
   const s = el('summary');
@@ -160,6 +160,10 @@ function toolCard(it) {
   if (it.detail && it.kind !== 'edit') body.append(el('pre', '', it.detail));
   if (it.diff) body.append(diffView(it.diff));
   if (it.output) body.append(el('pre', '', it.output));
+  for (const m of String(it.output || '').matchAll(/Ảnh chụp: (.+?\.jpg)/g)) {
+    const img = el('img', 'shot'); img.src = fileUrl(m[1]); img.title = 'Mở ảnh'; img.onclick = () => desk.invoke('open', m[1]); body.append(img);
+  }
+  if (it.kind === 'computer' && /Ảnh chụp: /.test(it.output || '')) d.open = true;
   if (!body.childNodes.length) body.append(el('div', 'hint', it.status === 'running' ? 'Đang chạy…' : 'Không có nội dung.'));
   d.append(body);
   return d;
@@ -256,11 +260,13 @@ function flush() {
 desk.on('thread:meta', (sum) => {
   S.threads.set(sum.id, sum);
   if (S.current && !S.current.draft && S.current.id === sum.id) {
-    Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned });
+    Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned, computer: sum.computer, chrome: sum.chrome });
     renderHead(); updateRunState();
   }
+  updateBanner();
   sidebarSoon();
 });
+desk.on('toast', (msg) => toast(msg));
 desk.on('debug:open', (id) => { desk.invoke('init').then((r) => { for (const t of r.threads) S.threads.set(t.id, t); openThread(id); }); });
 desk.on('shared', (sh) => { S.shared = sh; if (S.current) syncComposer(true); renderUsage(); if (!$('settings').classList.contains('hidden')) renderSettings(); sidebarSoon(); });
 function isNearBottom() { const s = $('scroller'); return s.scrollHeight - s.scrollTop - s.clientHeight < 160; }
@@ -306,14 +312,35 @@ function syncComposer(fromShared) {
   if (efforts.length && !efforts.includes(t.effort)) t.effort = efforts.includes('medium') ? 'medium' : efforts[0];
   effortSel.value = t.effort || '';
   modeSel.value = t.mode || 'ask';
-  renderHead(); renderUsage();
+  $('computerBtn').classList.toggle('on', !!t.computer);
+  $('computerBtn').textContent = t.computer ? '🖥 Máy tính ✓' : '🖥 Máy tính';
+  $('chromeBtn').textContent = t.chrome ? '🌐 Chrome ✓' : '🌐 Chrome';
+  $('chromeBtn').classList.toggle('hidden', t.engine !== 'claude');
+  $('chromeBtn').classList.toggle('on', !!t.chrome);
+  renderHead(); renderUsage(); updateBanner();
+}
+function updateBanner() {
+  const running = [...S.threads.values()].filter((x) => x.computer && x.state === 'running');
+  const here = S.current && S.current.computer;
+  const b = $('computerBanner');
+  b.classList.toggle('hidden', !running.length && !here);
+  b.classList.toggle('live', running.length > 0);
+  $('bannerText').textContent = running.length
+    ? '⚠ AI đang điều khiển chuột và bàn phím của máy này' + (running.length > 1 ? ' (' + running.length + ' luồng)' : '') + '. Đừng dùng chuột lúc này; nhấn Ctrl+Alt+End để dừng tất cả.'
+    : '🖥 Luồng này cho phép AI chụp màn hình, bấm chuột và gõ phím. Ảnh màn hình được gửi tới nhà cung cấp model.';
+}
+async function toggleComputer() {
+  const t = S.current;
+  if (!t.computer && !window.confirm('Cho AI trong luồng này điều khiển máy tính?\n\n- AI được chụp màn hình, bấm chuột, gõ phím trên máy này.\n- Ảnh màn hình được gửi tới nhà cung cấp model (Anthropic, Google hoặc OpenAI).\n- AI không điều khiển được chính cửa sổ AI Desk.\n- Dừng khẩn cấp: Ctrl+Alt+End.\n\nỞ chế độ "Hỏi trước khi làm", mỗi thao tác sẽ hỏi bạn trước.')) return;
+  await changeOption('computer', !t.computer);
 }
 async function changeOption(key, value) {
   const t = S.current;
   t[key] = value;
   if (key === 'engine') { const d = S.settings.defaults; t.model = d.models[value] || ''; t.effort = d.efforts[value] || ''; }
   if (key === 'model') { const m = (S.shared.models[t.engine] || []).find((x) => x.id === value); if (m && m.efforts && m.efforts.length && !m.efforts.includes(t.effort)) t.effort = m.efforts.includes('medium') ? 'medium' : m.efforts[0]; }
-  if (!t.draft) await desk.invoke('thread:update', t.id, { model: t.model, effort: t.effort, mode: t.mode });
+  if (key === 'engine' && value !== 'claude') t.chrome = false;
+  if (!t.draft) await desk.invoke('thread:update', t.id, { model: t.model, effort: t.effort, mode: t.mode, computer: !!t.computer, chrome: !!t.chrome });
   syncComposer();
 }
 function renderChips() { const c = $('chips'); c.textContent = ''; if (S.files.length) c.append(fileChips(S.files, true)); updateRunState(); }
@@ -327,7 +354,7 @@ async function send() {
   if (!text && !S.files.length) { if (sum && sum.state === 'running') desk.invoke('stop', t.id); return; }
   if (t.draft) {
     if (!t.cwd) { toast('Chọn thư mục làm việc trước.'); return pickDraftFolder(); }
-    const created = await desk.invoke('thread:create', { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd });
+    const created = await desk.invoke('thread:create', { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, computer: !!t.computer, chrome: !!t.chrome });
     S.threads.set(created.id, created);
     S.settings.defaults = Object.assign(S.settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
     S.settings.defaults.models[t.engine] = t.model; if (t.effort) S.settings.defaults.efforts[t.engine] = t.effort;
@@ -594,6 +621,9 @@ function wire() {
   $('effortSel').onchange = (e) => changeOption('effort', e.target.value);
   $('modeSel').onchange = (e) => changeOption('mode', e.target.value);
   $('sendBtn').onclick = send;
+  $('computerBtn').onclick = toggleComputer;
+  $('chromeBtn').onclick = () => changeOption('chrome', !S.current.chrome);
+  $('stopAllBtn').onclick = () => desk.invoke('stop:all');
   $('attachBtn').onclick = async () => addFiles(await desk.invoke('files:pick'));
   const input = $('input');
   input.oninput = () => { autosize(); updateRunState(); updateSlash(); };

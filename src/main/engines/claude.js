@@ -28,11 +28,14 @@ class ClaudeEngine {
     if (t.model) a.push('--model', t.model);
     if (t.effort) a.push('--effort', t.effort);
     if (t.engineSession) a.push('--resume', t.engineSession);
+    // Computer use: AI Desk's MCP server (src/mcp/computer.js). Chrome: Claude in Chrome (the browser extension).
+    if (t.computer && this.shared.computerSpec) a.push('--mcp-config', JSON.stringify({ mcpServers: { aidesk_computer: Object.assign({ type: 'stdio' }, this.shared.computerSpec()) } }));
+    if (t.chrome) a.push('--chrome');
     return a;
   }
   _start() {
     const args = this._args();
-    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode };
+    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode, computer: !!this.thread.computer, chrome: !!this.thread.chrome };
     this.stopping = false;
     const io = this.io = new JsonlProcess(this.exe(), args, { cwd: this.thread.cwd });
     io.on('message', (m) => this._onMessage(m));
@@ -51,7 +54,7 @@ class ClaudeEngine {
     const t = this.thread;
     const s = this.spawnedWith;
     // Effort and a switch to or from "approve everything" only take effect at start: restart, resuming the session.
-    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all'))) this.dispose();
+    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all') || s.computer !== !!t.computer || s.chrome !== !!t.chrome)) this.dispose();
     if (!this.io) this._start();
     else {
       if (s.model !== t.model) { this.io.write({ type: 'control_request', request_id: 'm' + (++this.reqSeq), request: { subtype: 'set_model', model: t.model || 'default' } }); s.model = t.model; }
@@ -157,7 +160,7 @@ class ClaudeEngine {
     if (!Array.isArray(msg.content)) return;
     for (const b of msg.content) {
       if (b.type !== 'tool_result') continue;
-      const out = Array.isArray(b.content) ? b.content.map((c) => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n') : String(b.content || '');
+      const out = Array.isArray(b.content) ? b.content.map((c) => c.type === 'text' ? c.text : c.type === 'image' ? '[ảnh]' : '[' + c.type + ']').join('\n') : String(b.content || '');
       this.emit({ t: 'tool_update', id: b.tool_use_id, status: b.is_error ? 'error' : 'done', output: out });
     }
   }

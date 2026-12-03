@@ -25,6 +25,16 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
   - Codex chưa cho danh sách lệnh / qua chế độ này; trong luồng Codex dùng các lệnh của AI Desk.
 - Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo và biểu tượng nháy trên thanh tác vụ.
 
+## Điều khiển máy tính
+
+- Nút **🖥 Máy tính** dưới ô chat (mặc định tắt, bật riêng từng luồng, có hỏi lại trước khi bật): cho AI chụp màn hình, bấm chuột, kéo, cuộn, gõ chữ (cả tiếng Việt) và nhấn phím trên máy này. Dùng được với cả ba công cụ.
+- Khi AI cần nhìn hoặc thao tác, AI Desk tự thu nhỏ xuống thanh tác vụ; nó hiện lại khi cần bạn cho phép và khi xong lượt. AI không bấm, không gõ được vào chính cửa sổ AI Desk (nên không tự bấm "Cho phép" thay bạn được).
+- Ở chế độ "Hỏi trước khi làm", mỗi thao tác hỏi bạn trước. "Tự duyệt tất cả" thì AI làm liền.
+- **Dừng khẩn cấp: Ctrl+Alt+End** (dừng mọi luồng đang chạy), hoặc nút "Dừng tất cả" trên dải đỏ ở đầu cửa sổ.
+- Ảnh chụp màn hình hiện trong thẻ công cụ và lưu ở `%APPDATA%\AI Desk\shots` (giữ 200 ảnh mới nhất). **Ảnh được gửi tới nhà cung cấp model** (Anthropic, Google hoặc OpenAI), kể cả thông báo bật lên trên màn hình lúc chụp.
+- Giới hạn: chỉ màn hình chính; Windows không cho điều khiển cửa sổ chạy quyền quản trị (Run as administrator); mỗi ảnh tốn khoảng 1–1,5 nghìn token.
+- Nút **🌐 Chrome** (chỉ Claude): bật Claude in Chrome (`--chrome`) để Claude điều khiển trình duyệt Chrome qua tiện ích Claude in Chrome đã cài.
+
 ## Tài khoản
 
 Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài khoản và cài đặt → Đăng nhập…** mở cửa sổ đăng nhập riêng của công cụ (`claude auth login`, `codex login`, `agy`), bạn tự đăng nhập ở đó. AI Desk không đọc, không lưu mật khẩu hay token.
@@ -37,6 +47,7 @@ Artifacts (trang web chia sẻ), điều khiển Chrome của Claude, chia đôi
 
 - Claude Code: `claude -p` với luồng JSON vào/ra (`--input-format stream-json --output-format stream-json`), câu xin phép qua `--permission-prompt-tool stdio`. Mỗi luồng một tiến trình, tự tắt sau 10 phút rảnh, mở lại bằng `--resume`.
 - Codex: `codex app-server` (JSON-RPC, giao thức của app Codex), một tiến trình chung cho mọi luồng Codex.
+- Điều khiển máy: máy chủ MCP `src/mcp/computer.js` (không thư viện ngoài) gọi `src/mcp/desk_input.exe` (C#, biên dịch bằng `csc` có sẵn trong Windows, mã ở `desk_input.cs`). Claude nhận qua `--mcp-config`, Codex qua `config.mcp_servers` của luồng, Antigravity qua `mcpServers` của phiên ACP. Khi đóng gói, thư mục `src/mcp` nằm ngoài gói asar (`asarUnpack`).
 - Antigravity: `agy acp` (Agent Client Protocol), một tiến trình chung.
 - Mã: `src/main/engines/*.js` (ba bộ điều khiển), `src/main/main.js` (cửa sổ, lưu luồng), `src/renderer/` (giao diện), `src/shared/reduce.js` (gom sự kiện thành nội dung luồng).
 - Dữ liệu luồng: `%APPDATA%\AI Desk\threads\*.json`.
@@ -48,3 +59,4 @@ Artifacts (trang web chia sẻ), điều khiển Chrome của Claude, chia đôi
 - Thử một bộ điều khiển không cần cửa sổ: `node tests/engine_smoke.js <claude|codex|agy> <model> <effort> "<việc>"`
 - Tự thử trong app (cho người phát triển): `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
 - `probes/`: bản ghi dò giao thức (`codex_schema`, `codex_ts` sinh từ `codex app-server generate-*`).
+- Thử điều khiển máy **chỉ** bằng `probes/inputtest/run_helper_test.sh` và `run_engine_test.sh`: chúng mở một cửa sổ thử phủ màn hình, dừng nếu cửa sổ đó không ở trên cùng, và khoá công cụ chỉ thao tác được trên cửa sổ đó (`AIDESK_ONLY_PID`). Đừng chạy `desk_input.exe` không khoá khi có người đang dùng máy.
