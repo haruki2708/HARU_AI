@@ -16,6 +16,7 @@
     <div id="threadList"></div>
     <div class="side-bottom">
       <button id="addFolder" class="side-btn"><span class="ico">▣</span> Thêm thư mục dự án</button>
+      <button id="openUsage" class="side-btn"><span class="ico">◔</span> Mức dùng</button>
       <button id="openSettings" class="side-btn"><span class="ico">⚙</span> Tài khoản và cài đặt</button>
     </div>
   </aside>
@@ -33,6 +34,7 @@
     <div id="composerWrap">
       <div id="usageBar" class="hidden"></div>
       <div id="composer">
+        <div id="slash" class="slash hidden"></div>
         <div id="chips"></div>
         <textarea id="input" rows="1" placeholder="Hỏi hoặc giao việc…  (Enter gửi · Shift+Enter xuống dòng · kéo thả hoặc dán ảnh/tệp vào đây)"></textarea>
         <div class="bar">
@@ -60,9 +62,17 @@
 </div>
 <div id="drop" class="hidden"><div>Thả tệp vào đây để đính kèm</div></div>
 <div id="settings" class="modal hidden">
-  <div class="sheet">
-    <div class="sheet-head"><h2>Tài khoản và cài đặt</h2><button id="closeSettings" class="icon-btn">✕</button></div>
-    <div id="settingsBody"></div>
+  <div class="sheet wide">
+    <nav class="sheet-nav">
+      <div class="nav-title">Cài đặt</div>
+      <button class="tab" data-tab="usage"><span class="ico">◔</span> Mức dùng</button>
+      <button class="tab" data-tab="accounts"><span class="ico">👤</span> Tài khoản</button>
+      <button class="tab" data-tab="commands"><span class="ico">/</span> Lệnh /</button>
+    </nav>
+    <div class="sheet-body">
+      <div class="sheet-head"><h2 id="sheetTitle">Mức dùng</h2><button id="closeSettings" class="icon-btn">✕</button></div>
+      <div id="settingsBody"></div>
+    </div>
   </div>
 </div>
 <div id="toast" class="hidden"></div>

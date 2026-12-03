@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { JsonlProcess, RpcPeer } = require('./proc');
 const C = require('./common');
+const U = require('../usage');
 
 const POLICY = {
   ask: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
@@ -49,15 +50,7 @@ class CodexHub {
     return this.ready;
   }
   _notify(method, params) {
-    if (method === 'account/rateLimits/updated') {
-      const r = params.rateLimits || params;
-      const p = r.primary || r.primaryWindow; const s = r.secondary || r.secondaryWindow;
-      const part = [];
-      if (p && p.usedPercent !== undefined) part.push('ngắn ' + Math.round(p.usedPercent) + '%');
-      if (s && s.usedPercent !== undefined) part.push('tuần ' + Math.round(s.usedPercent) + '%');
-      if (part.length) this.shared.setUsage('codex', 'Codex đã dùng: ' + part.join(', '), false);
-      return;
-    }
+    if (method === 'account/rateLimits/updated') { this.shared.setUsageData('codex', U.fromCodex({ rateLimits: params.rateLimits || params })); return; }
     if (method === 'account/updated' && params.authMode) { this.shared.setAccount('codex', [params.authMode, params.planType].filter(Boolean).join(' · ')); return; }
     const eng = params.threadId && this.threads.get(params.threadId);
     if (eng) eng._notify(method, params);
@@ -74,7 +67,7 @@ class CodexHub {
 
 class CodexEngine {
   constructor(thread, emit, settings, shared, hub) {
-    this.thread = thread; this.emit = emit; this.hub = hub; this.busy = false; this.turnId = null; this.turnStart = 0; this.permissions = new Map();
+    this.thread = thread; this.emit = emit; this.shared = shared; this.hub = hub; this.busy = false; this.turnId = null; this.turnStart = 0; this.permissions = new Map();
   }
   async _thread() {
     await this.hub.ensure();
@@ -156,6 +149,7 @@ class CodexEngine {
       case 'turn/completed': {
         const turn = p.turn || {};
         this.busy = false; this.turnId = null;
+        if (this.hub.rpc) this.hub.rpc.request('account/rateLimits/read', {}).then((r) => this.shared.setUsageData('codex', U.fromCodex(r))).catch(() => {});
         this.emit({ t: 'turn_done', ms: turn.durationMs || C.ms(this.turnStart), error: turn.status === 'failed' ? (turn.error && turn.error.message || 'lỗi') : (turn.status === 'interrupted' ? 'Đã dừng.' : '') });
         return this.emit({ t: 'status', state: 'idle' });
       }

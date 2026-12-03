@@ -3,6 +3,12 @@
 // initialize handshake). Login stays with Claude Code itself: we never read or pass its credentials.
 const { JsonlProcess } = require('./proc');
 const C = require('./common');
+const U = require('../usage');
+
+// Slash commands as Claude Code lists them (initialize reply, commands_changed): names starting with __ are internal.
+function commandList(cmds) {
+  return (cmds || []).filter((c) => c && c.name && !c.name.startsWith('__')).map((c) => ({ name: c.name, description: c.description || '', hint: c.argumentHint || '' }));
+}
 
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', all: 'bypassPermissions' };
 
@@ -85,13 +91,16 @@ class ClaudeEngine {
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init' && m.session_id && m.session_id !== this.thread.engineSession) this.emit({ t: 'session', id: m.session_id });
+        if (m.subtype === 'commands_changed' && Array.isArray(m.commands)) this.shared.setCommands('claude', commandList(m.commands));
         break;
       case 'control_response': {
         const r = m.response && m.response.response;
         if (m.response && m.response.request_id === 'init' && r) {
           if (Array.isArray(r.models)) this.shared.setModels('claude', r.models.map((x) => ({ id: x.value, name: x.displayName, efforts: x.supportedEffortLevels || [] })));
           if (r.account) this.shared.setAccount('claude', (r.account.subscriptionType || '') + (r.account.email ? ' · ' + r.account.email : ''));
+          if (Array.isArray(r.commands)) this.shared.setCommands('claude', commandList(r.commands));
         }
+        if (m.response && String(m.response.request_id).startsWith('usage') && m.response.subtype === 'success') this.shared.setUsageData('claude', U.fromClaude(m.response.response));
         if (m.response && m.response.subtype === 'error' && m.response.request_id !== 'init') this.emit({ t: 'notice', message: 'Claude Code: ' + (m.response.error || 'lỗi') });
         break;
       }
@@ -111,6 +120,8 @@ class ClaudeEngine {
         const err = m.is_error ? (m.result || m.subtype || 'lỗi') : '';
         this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), usage: cost, error: m.subtype === 'error_during_execution' && !m.result ? 'Đã dừng.' : err });
         if (this.pending === 0) { this.busy = false; this.emit({ t: 'status', state: 'idle' }); }
+        // Fresh usage after every turn, from this same process (no model call).
+        if (this.io) this.io.write({ type: 'control_request', request_id: 'usage' + (++this.reqSeq), request: { subtype: 'get_usage' } });
         else this.turnStart = Date.now();
         break;
       }
@@ -181,11 +192,9 @@ class ClaudeEngine {
       message: 'AI Desk không hiện được hộp chọn. Câu hỏi đã hiện cho người dùng dưới dạng văn bản; dừng lượt này và chờ họ gõ câu trả lời.' } } });
   }
   _rateLimit(info) {
-    const w = info.unifiedWindows || {};
-    const part = [];
-    if (w.five_hour) part.push('5 giờ ' + Math.round((w.five_hour.utilization || 0) * 100) + '%');
-    if (w.seven_day) part.push('tuần ' + Math.round((w.seven_day.utilization || 0) * 100) + '%');
-    if (part.length) this.shared.setUsage('claude', 'Claude đã dùng: ' + part.join(', '), info.status !== 'allowed');
+    // Only until get_usage has answered once (it also has the per-model limits).
+    const cur = this.shared.usage.claude;
+    if (!cur || !cur.plan) this.shared.setUsageData('claude', U.fromClaudeEvent(info));
   }
 }
 

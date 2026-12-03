@@ -9,7 +9,8 @@ const Reduce = require('../src/shared/reduce');
 const [engineName, model, effort, prompt, resume] = process.argv.slice(2);
 const cwd = 'D:/AI_DESK/probes/scratch'.split('/').join(String.fromCharCode(92));
 const settings = { paths: { claude: 'C:/Users/ADMIN/.local/bin/claude.exe', codex: 'E:/npm-global/node_modules/@openai/codex/bin/codex.js', agy: 'C:/Users/ADMIN/AppData/Local/agy/bin/agy.exe' } };
-const shared = { setModels: (e, l) => console.log('MODELS', e, l.length), setAccount: (e, a) => console.log('ACCOUNT', e, a ? 'set' : ''), setUsage: (e, u) => console.log('USAGE', u) };
+const shared = { usage: {}, setModels: (e, l) => console.log('MODELS', e, l.length), setAccount: (e, a) => console.log('ACCOUNT', e, a ? 'set' : ''),
+  setCommands: (e, l) => console.log('COMMANDS', e, l.length), setUsageData: (e, u) => console.log('USAGE', e, (u.rows || []).map((r) => r.label + ' ' + r.used + '%').join(', ')), refreshUsage: () => {} };
 const thread = resume ? JSON.parse(fs.readFileSync(resume, 'utf8')) : { id: 't1', engine: engineName, model, effort, mode: 'ask', cwd, items: [] };
 let eng;
 const done = new Promise((resolve) => {

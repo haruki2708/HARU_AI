@@ -14,7 +14,15 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
 - **Claude hỏi lựa chọn**: câu hỏi và các lựa chọn hiện thành chữ trong khung chat; bạn gõ câu trả lời (số thứ tự hoặc ý mình).
 - **Mở lại luồng cũ**: bấm luồng ở cột trái rồi hỏi tiếp, công cụ nhớ cuộc trò chuyện (dùng phiên của chính công cụ).
 - Một luồng giữ một công cụ. Đổi được model, mức suy nghĩ, chế độ quyền giữa chừng.
-- Thanh trên ô nhập hiện mức đã dùng của Claude và Codex khi công cụ báo.
+- **Mức dùng** (cột trái, hoặc gõ `/usage`): mỗi tài khoản một mục, mỗi giới hạn một thanh % đã dùng và giờ làm mới.
+  - Claude Code: phiên 5 giờ, cả tuần, giới hạn riêng theo model (ví dụ Fable), tuần này dùng cho gì, tín dụng dùng thêm.
+  - Antigravity: Gemini và nhóm Claude/GPT, mỗi nhóm giới hạn tuần và 5 giờ.
+  - Codex: giới hạn theo gói (gói miễn phí là 30 ngày), số lượt làm mới miễn phí còn lại.
+  - Đọc thẳng từ công cụ, không tốn lượt dùng; tự cập nhật sau mỗi lượt. Thanh nhỏ trên ô nhập tóm tắt mức dùng của công cụ đang dùng (bấm vào để xem chi tiết).
+- **Lệnh /**: gõ `/` trong ô chat để hiện danh sách lệnh (↑ ↓ chọn, Enter hoặc Tab dùng, Esc đóng). Xem hết ở **Tài khoản và cài đặt → Lệnh /** hoặc gõ `/help`.
+  - Lệnh của AI Desk chạy ngay trong app: `/new`, `/clear`, `/model [tên]`, `/effort [mức]`, `/mode [hoi|sua|kehoach|tatca]`, `/usage`, `/rename <tên>`, `/pin`, `/stop`, `/login`, `/terminal`, `/help`.
+  - Lệnh của công cụ được gửi cho công cụ đó như gõ trong terminal: của Claude Code (khoảng 96 lệnh và skill, ví dụ `/context`, `/compact`, `/init`, `/code-review`) và của Antigravity (13 lệnh, ví dụ `/compact`, `/plan`, `/browser`, `/goal`). Danh sách lấy từ chính công cụ.
+  - Codex chưa cho danh sách lệnh / qua chế độ này; trong luồng Codex dùng các lệnh của AI Desk.
 - Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo và biểu tượng nháy trên thanh tác vụ.
 
 ## Tài khoản

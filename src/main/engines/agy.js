@@ -6,6 +6,18 @@ const C = require('./common');
 
 const MODE_ID = { ask: 'default', edits: 'accept-edits', plan: 'plan', all: 'accept-edits' };
 
+// Antigravity lists its slash commands only inside a session (available_commands_update); until one has started,
+// show the list it gave on 03/12/2026 (agy 1.5.23).
+const AGY_FALLBACK_COMMANDS = [
+  ['goal', 'Run until the specified goal is completely finished'], ['compact', 'Compact the conversation now (summarize history to free context)'],
+  ['schedule', 'Run an instruction on a recurring schedule or as a one-off'], ['browser', 'Invoke a browser agent for web tasks.'],
+  ['plan', 'Plan carefully before executing a task.'], ['grill-me', 'Interview me to align on a plan.'],
+  ['teamwork', 'Invoke a team of agents to autonomously tackle large tasks'], ['learn', 'Reflect on recent successes or corrections to capture lessons'],
+  ['boost', 'Invoke the Boost multi-agent orchestrator for complex tasks'], ['agy-customizations', 'Guide and reference for Antigravity customizations'],
+  ['antigravity-guide', 'Guide and quick reference for Antigravity'], ['run-workflow', 'How to write and run a dynamic workflow script'],
+  ['swarm', '(Preview & Quota Heavy) Run a swarm: several agents in parallel'],
+].map(([name, description]) => ({ name, description, hint: '' }));
+
 class AgyHub {
   constructor(settings, shared) { this.settings = settings; this.shared = shared; this.rpc = null; this.ready = null; this.threads = new Map(); this.loaded = new Set(); }
   ensure() {
@@ -92,6 +104,7 @@ class AgyEngine {
     this.busy = false;
     this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error, usage });
     this.emit({ t: 'status', state: 'idle' });
+    this.shared.refreshUsage('agy');
     const next = this.queue.shift();
     if (next) setTimeout(() => this.send(next), 50);
   }
@@ -147,6 +160,11 @@ class AgyEngine {
       }
       case 'plan': return this.emit({ t: 'plan', entries: (u.entries || []).map((e) => ({ text: e.content, status: e.status })) });
       case 'session_info_update': if (u.title) this.emit({ t: 'title', text: u.title }); return;
+      case 'available_commands_update': {
+        const list = (u.availableCommands || u.available_commands || []).map((c) => ({ name: c.name, description: c.description || '', hint: (c.input && c.input.hint) || '' }));
+        if (list.length) this.shared.setCommands('agy', list);
+        return;
+      }
     }
   }
   _text(content) {
@@ -160,4 +178,4 @@ class AgyEngine {
   }
 }
 
-module.exports = { AgyHub, AgyEngine };
+module.exports = { AgyHub, AgyEngine, AGY_FALLBACK_COMMANDS };

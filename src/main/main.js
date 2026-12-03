@@ -8,7 +8,8 @@ const Reduce = require('../shared/reduce');
 const { detect } = require('./paths');
 const { ClaudeEngine, CLAUDE_FALLBACK_MODELS } = require('./engines/claude');
 const { CodexHub, CodexEngine } = require('./engines/codex');
-const { AgyHub, AgyEngine } = require('./engines/agy');
+const { AgyHub, AgyEngine, AGY_FALLBACK_COMMANDS } = require('./engines/agy');
+const Usage = require('./usage');
 const { JsonlProcess } = require('./engines/proc');
 
 const IDLE_MS = 10 * 60 * 1000;
@@ -25,10 +26,24 @@ const engines = new Map();      // id -> engine adapter
 const saveTimers = new Map();
 let settings = loadSettings();
 const shared = {
-  models: settings.models || {}, accounts: {}, usage: {},
+  models: settings.models || {}, commands: settings.commands || {}, accounts: {}, usage: {}, usageTimers: {},
   setModels(engine, list) { this.models[engine] = list; settings.models = this.models; saveSettings(); send('shared', publicShared()); },
+  setCommands(engine, list) {
+    if (JSON.stringify(this.commands[engine]) === JSON.stringify(list)) return;
+    this.commands[engine] = list; settings.commands = this.commands; saveSettings(); send('shared', publicShared());
+  },
   setAccount(engine, text) { this.accounts[engine] = text; send('shared', publicShared()); },
-  setUsage(engine, text, warn) { this.usage[engine] = { text, warn: !!warn }; send('shared', publicShared()); },
+  // Usage in the shape of usage.js; a partial update (a rate-limit event) keeps the plan and notes it lacks.
+  setUsageData(engine, data) {
+    const old = this.usage[engine] || {};
+    if (!data.error || !old.rows) this.usage[engine] = Object.assign({}, data, { plan: data.plan || old.plan || '', notes: data.notes && data.notes.length ? data.notes : (old.notes || []) });
+    send('shared', publicShared());
+  },
+  // A quiet refresh a few seconds after a turn (only Antigravity needs a separate process for it).
+  refreshUsage(engine) {
+    clearTimeout(this.usageTimers[engine]);
+    this.usageTimers[engine] = setTimeout(() => fetchUsage(engine), 4000);
+  },
 };
 const hubs = { codex: new CodexHub(settings, shared), agy: new AgyHub(settings, shared) };
 const lastActive = { codex: 0, agy: 0 };
@@ -60,7 +75,18 @@ function summary(t) {
   return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned,
     updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
 }
-function publicShared() { return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), accounts: shared.accounts, usage: shared.usage }; }
+function publicShared() {
+  return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), commands: Object.assign({ claude: [], agy: AGY_FALLBACK_COMMANDS }, shared.commands),
+    accounts: shared.accounts, usage: shared.usage };
+}
+async function fetchUsage(engine) {
+  let data;
+  if (engine === 'claude') data = await Usage.claudeUsage(settings.paths.claude, DATA);
+  else if (engine === 'codex') { data = await Usage.codexUsage(hubs.codex); lastActive.codex = Date.now(); }
+  else data = await Usage.agyUsage(settings.paths.agy);
+  shared.setUsageData(engine, data);
+  return shared.usage[engine];
+}
 function send(channel, ...args) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); }
 
 // ---------- engines ----------
@@ -119,6 +145,7 @@ function refreshClaudeModels() {
       if (r && Array.isArray(r.models)) {
         shared.setModels('claude', r.models.map((x) => ({ id: x.value, name: x.displayName, efforts: x.supportedEffortLevels || [] })));
         if (r.account) shared.setAccount('claude', (r.account.subscriptionType || 'đã đăng nhập') + (r.account.email ? ' · ' + r.account.email : ''));
+        if (Array.isArray(r.commands)) shared.setCommands('claude', r.commands.filter((c) => c.name && !c.name.startsWith('__')).map((c) => ({ name: c.name, description: c.description || '', hint: c.argumentHint || '' })));
         clearTimeout(timer); io.kill(); resolve();
       }
     });
@@ -219,6 +246,7 @@ ipcMain.handle('open', (_e, target) => {
   return false;
 });
 ipcMain.handle('models:refresh', (_e, engine) => refreshModels(engine));
+ipcMain.handle('usage:get', (_e, engine) => fetchUsage(engine));
 ipcMain.handle('terminal', (_e, engine, kind) => openTerminal(engine, kind));
 ipcMain.handle('settings:paths', (_e, paths) => {
   for (const k of ['claude', 'codex', 'agy']) if (paths[k] !== undefined) settings.paths[k] = paths[k];

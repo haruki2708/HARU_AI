@@ -322,6 +322,7 @@ function autosize() { const i = $('input'); i.style.height = 'auto'; i.style.hei
 async function send() {
   const t = S.current; if (!t) return;
   const text = $('input').value.trim();
+  if (text.startsWith('/') && !S.files.length && runAppCommand(text)) return;
   const sum = summaryOf();
   if (!text && !S.files.length) { if (sum && sum.state === 'running') desk.invoke('stop', t.id); return; }
   if (t.draft) {
@@ -342,6 +343,11 @@ async function send() {
 // ---------- settings ----------
 function renderSettings() {
   const body = $('settingsBody'); body.textContent = '';
+  S.tab = S.tab || 'usage';
+  for (const b of document.querySelectorAll('.sheet-nav .tab')) b.classList.toggle('on', b.dataset.tab === S.tab);
+  $('sheetTitle').textContent = { usage: 'Mức dùng', accounts: 'Tài khoản', commands: 'Lệnh /' }[S.tab];
+  if (S.tab === 'usage') return renderUsagePanel(body);
+  if (S.tab === 'commands') return renderCommandsPanel(body);
   const p = S.settings.paths;
   for (const e of ['claude', 'codex', 'agy']) {
     const box = el('div', 'acct');
@@ -355,7 +361,7 @@ function renderSettings() {
     row.append(login, term, check);
     box.append(row);
     const n = (S.shared.models[e] || []).length;
-    box.append(el('div', 'st', (S.shared.accounts[e] ? 'Tài khoản: ' + S.shared.accounts[e] : 'Chưa kiểm tra tài khoản (bấm Kiểm tra)') + ' · ' + n + ' model' + (S.shared.usage[e] ? ' · ' + S.shared.usage[e].text : '')));
+    box.append(el('div', 'st', (S.shared.accounts[e] ? 'Tài khoản: ' + S.shared.accounts[e] : 'Chưa kiểm tra tài khoản (bấm Kiểm tra)') + ' · ' + n + ' model'));
     const inp = el('input'); inp.value = p[e] || ''; inp.placeholder = 'Đường dẫn tới ' + (e === 'codex' ? 'codex.js hoặc codex.exe' : e + '.exe');
     inp.onchange = async () => { S.settings = await desk.invoke('settings:paths', { [e]: inp.value.trim() }); toast('Đã lưu đường dẫn.'); };
     box.append(inp);
@@ -368,12 +374,199 @@ function renderSettings() {
     'Thiết lập MCP, plugin, skill, CLAUDE.md… của từng công cụ vẫn có hiệu lực như khi dùng trong terminal. Phím F12 mở bảng gỡ lỗi.');
   body.append(hint);
 }
+
+// ---------- usage ----------
+const USAGE_ORDER = ['claude', 'agy', 'codex'];
+const usageLoading = new Set();
+function fmtReset(iso) {
+  if (!iso) return '';
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const ms = d - Date.now();
+  const time = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  if (ms <= 0) return 'Đã làm mới';
+  const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+  const left = h >= 24 ? Math.floor(h / 24) + ' ngày ' + (h % 24) + ' giờ' : h ? h + ' giờ ' + m + ' phút' : m + ' phút';
+  const day = ms < 86400000 && d.getDate() === new Date().getDate() ? 'hôm nay' : d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' });
+  return 'Làm mới ' + time + ' ' + day + ' (còn ' + left + ')';
+}
+function shortLabel(label) { return String(label).replace(/\s*\(.*\)\s*/, '').replace('Phiên hiện tại', 'Phiên').replace('Cả tuần', 'Tuần').replace('Giới hạn ', ''); }
+async function loadUsage(engines) {
+  for (const e of engines) usageLoading.add(e);
+  if (S.tab === 'usage' && !$('settings').classList.contains('hidden')) renderSettings();
+  await Promise.all(engines.map((e) => desk.invoke('usage:get', e).catch(() => null).finally(() => usageLoading.delete(e))));
+  if (S.tab === 'usage' && !$('settings').classList.contains('hidden')) renderSettings();
+}
+function renderUsagePanel(body) {
+  const top = el('div', 'hint', 'Đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật sau mỗi lượt làm việc.');
+  const again = el('button', 'btn', 'Làm mới tất cả'); again.style.marginLeft = '10px'; again.onclick = () => loadUsage(USAGE_ORDER);
+  top.append(again); body.append(top);
+  for (const e of USAGE_ORDER) {
+    const u = (S.shared.usage || {})[e];
+    const sec = el('div', 'usage-sec');
+    const head = el('div', 'uh');
+    head.append(el('h3', '', ENGINE_NAME[e]));
+    if (u && u.plan) head.append(el('span', 'plan', u.plan));
+    head.append(el('span', 'grow'));
+    if (usageLoading.has(e)) head.append(el('span', 'when', 'Đang đọc…'));
+    else if (u && u.at) head.append(el('span', 'when', 'Cập nhật ' + ago(u.at) + (ago(u.at) === 'vừa xong' ? '' : ' trước')));
+    const r = el('button', 'icon-btn', '↻'); r.title = 'Làm mới ' + ENGINE_NAME[e]; r.onclick = () => loadUsage([e]);
+    head.append(r);
+    sec.append(head);
+    if (!u) sec.append(el('div', 'hint', usageLoading.has(e) ? 'Đang đọc mức dùng…' : 'Chưa có số liệu.'));
+    else {
+      if (u.error) sec.append(el('div', 'uerr', '⚠ ' + u.error));
+      for (const row of u.rows || []) {
+        const line = el('div', 'urow'); if (row.hint) line.title = row.hint;
+        const left = el('div'); left.append(el('div', 'ul', row.label));
+        const sub = [row.sub, fmtReset(row.resetsAt)].filter(Boolean).join(' · ');
+        if (sub) left.append(el('div', 'us', sub));
+        const track = el('div', 'track'); const fill = el('div', 'fill ' + (row.severity || '')); fill.style.width = Math.max(1, Math.min(100, row.used)) + '%'; track.append(fill);
+        line.append(left, track, el('div', 'upct ' + (row.severity || ''), row.used + '% đã dùng'));
+        sec.append(line);
+      }
+      for (const n of u.notes || []) sec.append(el('div', 'unote', n));
+    }
+    body.append(sec);
+  }
+}
 function renderUsage() {
   const bar = $('usageBar'); bar.textContent = '';
-  const u = S.shared.usage || {};
-  const keys = Object.keys(u).filter((k) => !S.current || k === S.current.engine);
-  for (const k of keys) bar.append(el('span', u[k].warn ? 'warn' : '', u[k].text));
-  bar.classList.toggle('hidden', !keys.length);
+  const e = S.current && S.current.engine;
+  const u = e && (S.shared.usage || {})[e];
+  if (!u || !u.rows || !u.rows.length) { bar.classList.add('hidden'); return; }
+  bar.append(el('span', '', ENGINE_NAME[e] + (u.plan ? ' ' + u.plan : '')));
+  for (const row of u.rows) {
+    const s = el('span', row.severity === 'normal' ? '' : row.severity, shortLabel(row.label) + ' ' + row.used + '%');
+    s.title = row.label + (row.resetsAt ? ' · ' + fmtReset(row.resetsAt) : '');
+    const mini = el('span', 'mini'); const i = el('i', row.severity || ''); i.style.width = Math.max(2, Math.min(100, row.used)) + '%'; mini.append(i); s.append(mini);
+    bar.append(s);
+  }
+  bar.title = 'Bấm để xem chi tiết mức dùng';
+  bar.classList.remove('hidden');
+}
+
+// ---------- slash commands ----------
+const EFFORT_ALIAS = { low: 'low', it: 'low', 'ít': 'low', medium: 'medium', vua: 'medium', 'vừa': 'medium', high: 'high', ky: 'high', 'kỹ': 'high', xhigh: 'xhigh', max: 'max' };
+const MODE_ALIAS = { ask: 'ask', hoi: 'ask', 'hỏi': 'ask', edits: 'edits', sua: 'edits', 'sửa': 'edits', plan: 'plan', kehoach: 'plan', all: 'all', tatca: 'all' };
+const MODE_NAME = { ask: 'Hỏi trước khi làm', edits: 'Tự sửa file, hỏi lệnh', plan: 'Chỉ lập kế hoạch', all: 'Tự duyệt tất cả' };
+function picker(id) { const s = $(id); s.focus(); try { s.showPicker(); } catch {} }
+const APP_COMMANDS = [
+  { name: 'new', description: 'Luồng mới, cùng thư mục, công cụ và model', run: () => newDraftLike() },
+  { name: 'clear', description: 'Bắt đầu lại với ngữ cảnh trống: mở luồng mới cùng thư mục, công cụ, model', run: () => newDraftLike() },
+  { name: 'model', hint: '[tên model]', description: 'Đổi model của luồng này (không ghi tên: mở danh sách)', run: (a) => {
+    if (!a) return picker('modelSel');
+    const list = S.shared.models[S.current.engine] || []; const q = a.toLowerCase();
+    const m = list.find((x) => x.id.toLowerCase() === q) || list.find((x) => x.name.toLowerCase() === q) || list.find((x) => x.id.toLowerCase().includes(q) || x.name.toLowerCase().includes(q));
+    if (!m) return toast('Không thấy model "' + a + '" trong ' + ENGINE_NAME[S.current.engine]);
+    changeOption('model', m.id); toast('Model: ' + m.name);
+  } },
+  { name: 'effort', hint: '[low|medium|high|xhigh|max]', description: 'Đổi mức suy nghĩ', run: (a) => {
+    if (S.current.engine === 'agy') return toast('Antigravity: mức suy nghĩ nằm trong tên model (chọn bản Low/Medium/High/XHigh).');
+    if (!a) return picker('effortSel');
+    const v = EFFORT_ALIAS[a.toLowerCase()]; if (!v) return toast('Mức không hợp lệ: ' + a);
+    changeOption('effort', v); toast('Mức suy nghĩ: ' + (EFF[v] || v));
+  } },
+  { name: 'mode', hint: '[hoi|sua|kehoach|tatca]', description: 'Đổi chế độ quyền: hỏi trước / tự sửa file / chỉ lập kế hoạch / tự duyệt tất cả', run: (a) => {
+    if (!a) return picker('modeSel');
+    const v = MODE_ALIAS[a.toLowerCase().replace(/\s/g, '')]; if (!v) return toast('Chế độ không hợp lệ: ' + a);
+    changeOption('mode', v); toast('Chế độ: ' + MODE_NAME[v]);
+  } },
+  { name: 'usage', description: 'Xem mức dùng của Claude Code, Antigravity, Codex', run: () => openSettings('usage') },
+  { name: 'rename', hint: '<tên mới>', description: 'Đổi tên luồng', run: (a) => {
+    if (S.current.draft) return toast('Luồng chưa bắt đầu.');
+    if (!a) { $('title').focus(); $('title').select(); return; }
+    desk.invoke('thread:update', S.current.id, { title: a });
+  } },
+  { name: 'pin', description: 'Ghim hoặc bỏ ghim luồng', run: () => { if (!S.current.draft) $('pinBtn').click(); } },
+  { name: 'stop', description: 'Dừng việc đang chạy', run: () => { if (!S.current.draft) desk.invoke('stop', S.current.id); } },
+  { name: 'login', description: 'Mở cửa sổ đăng nhập của công cụ đang dùng', run: () => desk.invoke('terminal', S.current.engine, 'login') },
+  { name: 'terminal', description: 'Mở công cụ đang dùng trong terminal', run: () => desk.invoke('terminal', S.current.engine, 'shell') },
+  { name: 'help', description: 'Xem tất cả lệnh /', run: () => openSettings('commands') },
+];
+const SRC_NAME = { app: 'AI Desk', claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex' };
+function commandsFor(engine) {
+  const own = new Set(APP_COMMANDS.map((c) => c.name));
+  const list = APP_COMMANDS.map((c) => Object.assign({ src: 'app' }, c));
+  for (const c of (S.shared.commands || {})[engine] || []) if (!own.has(c.name)) list.push({ name: c.name, hint: c.hint, description: c.description, src: engine });
+  return list;
+}
+const slash = { items: [], index: 0, open: false };
+function updateSlash() {
+  const box = $('slash');
+  const v = $('input').value;
+  const m = /^\/(\S*)$/.exec(v);
+  if (!m || !S.current) { box.classList.add('hidden'); slash.open = false; return; }
+  const q = m[1].toLowerCase();
+  const scored = [];
+  for (const c of commandsFor(S.current.engine)) {
+    const n = c.name.toLowerCase();
+    const s = n.startsWith(q) ? 0 : n.includes(q) ? 1 : (c.description || '').toLowerCase().includes(q) ? 2 : -1;
+    if (s >= 0) scored.push([s, c]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || (a[1].src === 'app' ? 0 : 1) - (b[1].src === 'app' ? 0 : 1) || a[1].name.localeCompare(b[1].name));
+  slash.items = scored.slice(0, 80).map((x) => x[1]);
+  slash.index = Math.min(slash.index, Math.max(0, slash.items.length - 1));
+  box.textContent = '';
+  if (!slash.items.length) box.append(el('div', 'empty', 'Không có lệnh khớp. Enter để gửi nguyên văn cho ' + ENGINE_NAME[S.current.engine] + '.'));
+  slash.items.forEach((c, i) => {
+    const row = el('div', 'cmd' + (i === slash.index ? ' on' : ''));
+    const n = el('span', 'cn', '/' + c.name); if (c.hint) n.append(el('span', 'ch', ' ' + c.hint));
+    row.append(n, el('span', 'cs', SRC_NAME[c.src]), el('span', 'cd', c.description || ''));
+    row.title = c.description || '';
+    row.onmousedown = (e) => { e.preventDefault(); chooseSlash(c); };
+    box.append(row);
+  });
+  box.classList.remove('hidden'); slash.open = true;
+  const on = box.querySelector('.cmd.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function chooseSlash(c) {
+  const input = $('input');
+  if (c.hint) { input.value = '/' + c.name + ' '; updateSlash(); input.focus(); autosize(); return; }
+  input.value = '/' + c.name; $('slash').classList.add('hidden'); slash.open = false; send();
+}
+function slashKey(e) {
+  if (!slash.open) return false;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = slash.items.length; if (n) slash.index = (slash.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; updateSlash(); return true; }
+  if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { if (!slash.items.length) return false; e.preventDefault(); chooseSlash(slash.items[slash.index]); return true; }
+  if (e.key === 'Escape') { e.preventDefault(); $('slash').classList.add('hidden'); slash.open = false; return true; }
+  return false;
+}
+// An AI Desk command typed in full (with or without arguments) runs here; any other /command goes to the engine.
+function runAppCommand(text) {
+  const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text);
+  if (!m) return false;
+  const c = APP_COMMANDS.find((x) => x.name === m[1].toLowerCase());
+  if (!c) return false;
+  $('input').value = ''; autosize(); updateRunState();
+  c.run(m[2].trim());
+  return true;
+}
+function newDraftLike() {
+  const t = S.current;
+  newDraft(t.cwd);
+  Object.assign(S.current, { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode });
+  syncComposer(); renderUsage();
+}
+function renderCommandsPanel(body) {
+  body.append(el('div', 'hint', 'Gõ / trong ô chat để hiện danh sách; ↑ ↓ để chọn, Enter hoặc Tab để dùng. Lệnh của AI Desk chạy ngay trong app; lệnh của công cụ được gửi cho công cụ đó (giống gõ trong terminal).'));
+  const groups = [['app', APP_COMMANDS], ['claude', (S.shared.commands || {}).claude || []], ['agy', (S.shared.commands || {}).agy || []]];
+  for (const [src, list] of groups) {
+    body.append(el('h4', '', SRC_NAME[src] + ' (' + list.length + ')'));
+    const table = el('table', 'cmd-table');
+    for (const c of list) {
+      const tr = el('tr'); const d = el('td'); const cl = el('div', 'clamp', c.description || ''); cl.title = c.description || ''; d.append(cl);
+      tr.append(el('td', '', '/' + c.name + (c.hint ? ' ' + c.hint : '')), d); table.append(tr);
+    }
+    if (!list.length) { const tr = el('tr'); tr.append(el('td', '', ''), el('td', '', 'Chưa có (mở một luồng ' + SRC_NAME[src] + ' để công cụ gửi danh sách).')); table.append(tr); }
+    body.append(table);
+  }
+  body.append(el('p', 'hint', 'Codex: chưa có danh sách lệnh / qua chế độ này; dùng các lệnh của AI Desk.'));
+}
+function openSettings(tab) {
+  S.tab = tab || S.tab || 'usage';
+  $('settings').classList.remove('hidden');
+  renderSettings();
+  if (S.tab === 'usage') loadUsage(USAGE_ORDER);
 }
 
 // ---------- wiring ----------
@@ -381,7 +574,10 @@ function wire() {
   $('newThread').onclick = () => newDraft();
   $('addFolder').onclick = async () => { const d = await desk.invoke('folder:pick'); if (d) { if (!S.settings.folders.includes(d)) S.settings.folders.unshift(d); renderSidebar(); newDraft(d); } };
   $('search').oninput = (e) => { S.filter = e.target.value.trim().toLowerCase(); renderSidebar(); };
-  $('openSettings').onclick = () => { renderSettings(); $('settings').classList.remove('hidden'); };
+  $('openSettings').onclick = () => openSettings('accounts');
+  $('openUsage').onclick = () => openSettings('usage');
+  $('usageBar').onclick = () => openSettings('usage');
+  for (const b of document.querySelectorAll('.sheet-nav .tab')) b.onclick = () => openSettings(b.dataset.tab);
   $('closeSettings').onclick = () => $('settings').classList.add('hidden');
   $('settings').onclick = (e) => { if (e.target.id === 'settings') $('settings').classList.add('hidden'); };
   $('cwdBtn').onclick = () => { if (S.current.draft) pickDraftFolder(); else desk.invoke('open', S.current.cwd); };
@@ -400,8 +596,10 @@ function wire() {
   $('sendBtn').onclick = send;
   $('attachBtn').onclick = async () => addFiles(await desk.invoke('files:pick'));
   const input = $('input');
-  input.oninput = () => { autosize(); updateRunState(); };
+  input.oninput = () => { autosize(); updateRunState(); updateSlash(); };
+  input.onblur = () => setTimeout(() => { $('slash').classList.add('hidden'); slash.open = false; }, 150);
   input.onkeydown = (e) => {
+    if (!e.isComposing && slashKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     if (e.key === 'Escape') { const sum = summaryOf(); if (sum && sum.state === 'running') desk.invoke('stop', S.current.id); }
   };
@@ -449,5 +647,8 @@ function wire() {
   renderSidebar();
   const open = new URLSearchParams(location.search).get('open');
   if (open && S.threads.has(open)) openThread(open); else newDraft();
-  if (open === 'settings') { renderSettings(); $('settings').classList.remove('hidden'); }
+  if (open === 'settings') openSettings('accounts');
+  if (open === 'usage') openSettings('usage');
+  if (open === 'commands') openSettings('commands');
+  if (open === 'slash') { $('input').value = '/'; updateSlash(); }
 })();
