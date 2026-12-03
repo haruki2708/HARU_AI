@@ -538,6 +538,7 @@ function wire() {
   $('modeSel').onchange = (e) => changeOption('mode', e.target.value);
   $('sendBtn').onclick = send;
   $('chromeBtn').onclick = () => changeOption('chrome', !S.current.chrome);
+  $('browserBtn').onclick = () => changeOption('browser', S.current.browser === false);
   $('attachBtn').onclick = async () => addFiles(await desk.invoke('files:pick'));
   $('micBtn').onclick = () => { $('input').focus(); toast(tr('Nhấn Win + H để nói: Windows gõ chữ vào ô này (nói tiếng Việt được).'), 5000); };
   const input = $('input');

@@ -182,6 +182,7 @@ async function openThread(id, fromHist) {
   const t = await desk.invoke('thread:get', id);
   if (!t) return;
   S.current = t;
+  desk.invoke('thread:viewing', id);
   if (!fromHist) pushHist({ view: 'thread', id });
   showChat(); renderThread(); syncComposer(); renderSidebar();
   $('input').focus();
@@ -293,7 +294,7 @@ function renderItem(it, i) {
   }
   return wrap;
 }
-const TOOL_ICON = { cmd: '❯', edit: '✎', read: '📄', search: '🔍', web: '🌐', agent: '🤖', todo: '☑', other: '⚙' };
+const TOOL_ICON = { cmd: '❯', edit: '✎', read: '📄', search: '🔍', web: '🌐', browser: '🧭', agent: '🤖', todo: '☑', other: '⚙' };
 function toolCard(it) {
   const d = el('details', 'card');
   const s = el('summary');
@@ -435,7 +436,7 @@ function flush() {
 desk.on('thread:meta', (sum) => {
   S.threads.set(sum.id, sum);
   if (S.current && !S.current.draft && S.current.id === sum.id) {
-    Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned, chrome: sum.chrome });
+    Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned, chrome: sum.chrome, browser: sum.browser });
     $('modeSel').value = S.current.mode || 'ask';
     renderHead(); updateRunState();
   }
@@ -502,6 +503,8 @@ function syncComposer(fromShared) {
   $('chromeBtn').classList.toggle('hidden', t.engine !== 'claude');
   $('chromeBtn').classList.toggle('on', !!t.chrome);
   $('chromeBtn').textContent = t.chrome ? '🌐 Chrome ✓' : '🌐 Chrome';
+  $('browserBtn').classList.toggle('on', t.browser !== false);
+  $('browserBtn').textContent = '🧭 ' + tr('Trình duyệt') + (t.browser !== false ? ' ✓' : '');
   renderHead(); renderUsage();
 }
 async function changeOption(key, value) {
@@ -510,7 +513,7 @@ async function changeOption(key, value) {
   if (key === 'engine') { const d = S.settings.defaults; t.model = d.models[value] || ''; t.effort = d.efforts[value] || ''; }
   if (key === 'model') { const m = (S.shared.models[t.engine] || []).find((x) => x.id === value); if (m && m.efforts && m.efforts.length && !m.efforts.includes(t.effort)) t.effort = m.efforts.includes('medium') ? 'medium' : m.efforts[0]; }
   if (key === 'engine' && value !== 'claude') t.chrome = false;
-  if (!t.draft) await desk.invoke('thread:update', t.id, { model: t.model, effort: t.effort, mode: t.mode, chrome: !!t.chrome });
+  if (!t.draft) await desk.invoke('thread:update', t.id, { model: t.model, effort: t.effort, mode: t.mode, chrome: !!t.chrome, browser: t.browser !== false });
   syncComposer();
 }
 function renderChips() { const c = $('chips'); c.textContent = ''; if (S.files.length) c.append(fileChips(S.files, true)); updateRunState(); }
@@ -526,7 +529,7 @@ async function send() {
   if (!text && !S.files.length) { if (sum && sum.state === 'running') desk.invoke('stop', t.id); return; }
   if (t.draft) {
     if (!t.cwd) { toast(tr('Chọn thư mục làm việc trước.')); return pickDraftFolder(); }
-    const created = await desk.invoke('thread:create', { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, chrome: !!t.chrome });
+    const created = await desk.invoke('thread:create', { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, chrome: !!t.chrome, browser: t.browser !== false });
     S.threads.set(created.id, created);
     S.settings.defaults = Object.assign(S.settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
     S.settings.defaults.models[t.engine] = t.model; if (t.effort) S.settings.defaults.efforts[t.engine] = t.effort;

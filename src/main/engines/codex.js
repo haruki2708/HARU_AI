@@ -93,7 +93,11 @@ class CodexEngine {
     await this.hub.ensure();
     const t = this.thread;
     const opts = Object.assign({ cwd: t.cwd, model: t.model || null }, POLICY[t.mode] || POLICY.ask);
-    if (t.engineSession && this.hub.loaded.has(t.engineSession)) return t.engineSession;
+    // AI Desk's browser pane as MCP tools, through the thread's config; turning them on or off reloads the thread.
+    const browser = t.browser !== false && !!this.shared.browserSpec;
+    if (browser) opts.config = { mcp_servers: { aidesk_browser: this.shared.browserSpec(t.id) } };
+    if (t.engineSession && this.hub.loaded.has(t.engineSession) && this.loadedBrowser === browser) return t.engineSession;
+    this.loadedBrowser = browser;
     let id = t.engineSession;
     if (id) {
       try { await this.hub.rpc.request('thread/resume', Object.assign({ threadId: id }, opts)); }
@@ -239,9 +243,13 @@ class CodexEngine {
         this.changes.delete(item.id);
         return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'completed' ? 'done' : (item.status === 'inProgress' ? 'running' : 'error'), diff });
       }
-      case 'mcpToolCall':
-        if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'other', title: item.server + ' · ' + item.tool, detail: C.shortJson(item.arguments) });
-        return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'failed' ? 'error' : 'done', output: C.shortJson(item.result || item.error || '') });
+      case 'mcpToolCall': {
+        const bt = C.browserTool(item.server + '__' + item.tool);
+        const head = bt ? { kind: 'browser', title: C.BROWSER_TITLE[bt](item.arguments || {}) } : { kind: 'other', title: item.server + ' · ' + item.tool };
+        if (!done) return this.emit({ t: 'tool', id: item.id, kind: head.kind, title: head.title, detail: C.shortJson(item.arguments) });
+        const content = item.result && Array.isArray(item.result.content) ? item.result.content.map((c) => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n') : C.shortJson(item.result || item.error || '');
+        return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'failed' ? 'error' : 'done', output: content });
+      }
       case 'webSearch':
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'web', title: T('Tìm trên web: {0}', item.query || '') });
         return this.emit({ t: 'tool_update', id: item.id, status: 'done', title: T('Tìm trên web: {0}', item.query || '') });

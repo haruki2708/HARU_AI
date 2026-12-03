@@ -48,6 +48,7 @@ function sync(p) {
 function winOf(e) { return BrowserWindow.fromWebContents(e.sender); }
 
 function setup() {
+  startToolServer();
   ipcMain.handle('pane:open', (e, target) => {
     const win = winOf(e); if (!win) return false;
     const p = paneFor(win); p.open = true;
@@ -81,4 +82,172 @@ function setup() {
   ipcMain.handle('files:stat', (_e, list) => list.map((f) => { try { const s = fs.statSync(f); return s.isFile() ? s.size : null; } catch { return null; } }));
 }
 
-module.exports = { setup, paneFor, panes, toUrl };
+
+// ---------- the AI's browser tools (src/mcp/browser.js talks to this over a named pipe) ----------
+const net = require('node:net');
+const crypto = require('node:crypto');
+const PIPE = '\\\\.\\pipe\\aidesk-browser-' + process.pid;
+const TOKEN = crypto.randomBytes(16).toString('hex');
+let resolveWin = () => null; // thread id -> the window that shows it (set by main)
+
+// Runs in the page: text of the page with links, buttons and fields numbered; the numbers are kept on the elements.
+const READ_PAGE = `(max) => {
+  let n = 0; const out = [];
+  for (const e of document.querySelectorAll('[data-aidesk-ref]')) e.removeAttribute('data-aidesk-ref');
+  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=option],[role=switch],[contenteditable=""],[contenteditable=true]';
+  const label = (e) => (e.getAttribute('aria-label') || (e.tagName === 'INPUT' ? '' : e.innerText) || e.placeholder || e.title || e.alt || e.name || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+  const walk = (node) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { const t = c.textContent.replace(/\\s+/g, ' ').trim(); if (t) out.push(t); continue; }
+      if (c.nodeType !== 1) continue;
+      const tag = c.tagName;
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|svg|SVG|IFRAME)$/.test(tag)) continue;
+      if (c.getClientRects().length === 0 && tag !== 'OPTION') continue;
+      if (c.matches(SEL)) {
+        const id = ++n; c.setAttribute('data-aidesk-ref', id);
+        let d = '[' + id + ' ' + (c.getAttribute('role') || tag.toLowerCase()) + (tag === 'INPUT' ? ' ' + (c.type || 'text') : '') + ' "' + label(c) + '"';
+        if (tag === 'A') d += ' -> ' + c.href;
+        if ((tag === 'INPUT' || tag === 'TEXTAREA') && c.type !== 'password' && c.value) d += ' value="' + String(c.value).slice(0, 60) + '"';
+        if (tag === 'INPUT' && (c.type === 'checkbox' || c.type === 'radio')) d += c.checked ? ' checked' : ' unchecked';
+        if (tag === 'SELECT') d += ' selected="' + ((c.selectedOptions[0] || {}).text || '') + '"';
+        out.push(d + ']');
+        if (tag !== 'SELECT' && tag !== 'SUMMARY' && !c.matches('[role=tab],[role=option]')) continue;
+      }
+      if (/^(H1|H2|H3|H4|H5|P|LI|TR|DIV|SECTION|ARTICLE|BR|HEADER|FOOTER|NAV|UL|OL|TABLE|FORM)$/.test(tag)) out.push('\\n');
+      walk(c);
+    }
+  };
+  if (document.body) walk(document.body);
+  const text = out.join(' ').replace(/ *\\n[ \\n]*/g, '\\n').trim();
+  const head = 'Title: ' + document.title + '\\nURL: ' + location.href + '\\n\\n';
+  return head + (text.length > max ? text.slice(0, max) + '\\n… (cut; scroll then read_page again for more)' : text);
+}`;
+// Runs in the page: where the element with a ref is (scrolled into view), and what it is.
+const FIND = `(ref) => {
+  const e = document.querySelector('[data-aidesk-ref="' + ref + '"]');
+  if (!e) return { error: 'No element ' + ref + ' on this page now. Call read_page again.' };
+  e.scrollIntoView({ block: 'center', inline: 'center' });
+  const r = e.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: e.tagName, type: e.type || '', password: e.type === 'password', label: (e.getAttribute('aria-label') || e.innerText || e.placeholder || e.value || '').trim().slice(0, 60) };
+}`;
+const KEYS = { Enter: 'Enter', Tab: 'Tab', Escape: 'Escape', Backspace: 'Backspace', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', PageUp: 'PageUp', PageDown: 'PageDown', Home: 'Home', End: 'End', Delete: 'Delete', Space: 'Space' };
+
+const text = (t) => ({ content: [{ type: 'text', text: t }] });
+const error = (t) => ({ isError: true, content: [{ type: 'text', text: t }] });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function settle(wc) { await wait(250); for (let i = 0; i < 40 && wc.isLoading(); i++) await wait(250); await wait(200); }
+function pressKey(wc, key) {
+  const code = KEYS[key] || key;
+  wc.focus();
+  wc.sendInputEvent({ type: 'keyDown', keyCode: code });
+  if (code === 'Enter') wc.sendInputEvent({ type: 'char', keyCode: '\r' });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: code });
+}
+
+async function browserTool(win, tool, args) {
+  const p = paneFor(win);
+  if (!p.open) { // show the pane first: the owner sees what the AI does
+    p.open = true; win.webContents.send('pane:reveal');
+    for (let i = 0; i < 20 && !p.bounds; i++) await wait(100);
+    sync(p);
+  }
+  const wc = p.view.webContents;
+  const url = wc.getURL();
+  const needPage = tool !== 'navigate';
+  if (needPage && (!url || url === 'about:blank')) return error('The browser pane has no page yet. Use navigate first.');
+  switch (tool) {
+    case 'navigate': {
+      if (!args.url) return error('url is missing');
+      try { await wc.loadURL(toUrl(args.url)); } catch (e) { if (!/ERR_ABORTED/.test(e.message)) return error('Could not open ' + args.url + ': ' + e.message); }
+      await settle(wc);
+      return text('Opened: ' + wc.getTitle() + '\n' + wc.getURL());
+    }
+    case 'read_page': return text(await wc.executeJavaScript('(' + READ_PAGE + ')(' + Math.min(Math.max(Number(args.max_chars) || 20000, 1000), 100000) + ')'));
+    case 'click': {
+      const at = await wc.executeJavaScript('(' + FIND + ')(' + JSON.stringify(args.ref) + ')');
+      if (at.error) return error(at.error);
+      await wait(150);
+      // A real mouse click; if the page did not get it (the pane hidden behind a dialog, for one), the element's own
+      // click() instead.
+      await wc.executeJavaScript(`window.__aideskDown = false; document.addEventListener('mousedown', () => { window.__aideskDown = true; }, { once: true, capture: true }); true`);
+      wc.focus();
+      wc.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y });
+      wc.sendInputEvent({ type: 'mouseDown', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      await wait(200);
+      let how = '';
+      const got = await wc.executeJavaScript('window.__aideskDown === true').catch(() => true);
+      if (!got) { await wc.executeJavaScript(`(() => { const e = document.querySelector('[data-aidesk-ref="${Number(args.ref)}"]'); if (e) e.click(); })()`); how = ' (by the page\'s click())'; }
+      await settle(wc);
+      return text('Clicked [' + args.ref + '] ' + at.label + how + (wc.getURL() !== url ? '\nNow at: ' + wc.getTitle() + '\n' + wc.getURL() : ''));
+    }
+    case 'type': {
+      const at = await wc.executeJavaScript('(' + FIND + ')(' + JSON.stringify(args.ref) + ')');
+      if (at.error) return error(at.error);
+      if (at.password) return error('That is a password field. Ask the user to type the password themselves.');
+      // Focus the field and select what it holds, so the new text replaces it.
+      await wc.executeJavaScript(`(() => { const e = document.querySelector('[data-aidesk-ref="${Number(args.ref)}"]'); e.focus(); if (e.select) e.select(); else { const r = document.createRange(); r.selectNodeContents(e); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } })()`);
+      wc.focus();
+      await wc.insertText(String(args.text || ''));
+      if (args.submit) { await wait(100); pressKey(wc, 'Enter'); await settle(wc); }
+      return text('Typed into [' + args.ref + '] ' + at.label + (args.submit ? ' and pressed Enter' : ''));
+    }
+    case 'press_key': pressKey(wc, String(args.key || 'Enter')); await settle(wc); return text('Pressed ' + args.key);
+    case 'scroll': {
+      const dir = args.direction === 'up' ? -1 : 1, amount = Number(args.amount) || 0.85;
+      const y = await wc.executeJavaScript(`(() => { window.scrollBy(0, ${dir * amount} * innerHeight); return Math.round(scrollY) + ' / ' + Math.round(document.documentElement.scrollHeight - innerHeight); })()`);
+      await wait(250);
+      return text('Scrolled ' + args.direction + ' (position ' + y + ')');
+    }
+    case 'back':
+      if (!wc.navigationHistory.canGoBack()) return error('There is no previous page.');
+      wc.navigationHistory.goBack(); await settle(wc);
+      return text('Back to: ' + wc.getTitle() + '\n' + wc.getURL());
+    case 'screenshot': {
+      // stayHidden/stayAwake: capture even when Windows is not drawing the window (covered by another one).
+      let img;
+      try { img = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true }); } catch { img = null; }
+      if (!img || img.isEmpty()) {
+        // Covered window: ask Chromium to draw the page for a screenshot (DevTools protocol, on the pane only).
+        try {
+          if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+          const shot = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+          wc.debugger.detach();
+          return { content: [{ type: 'image', data: shot.data, mimeType: 'image/jpeg' }, { type: 'text', text: wc.getTitle() + '\n' + wc.getURL() }] };
+        } catch { try { wc.debugger.detach(); } catch {} }
+        return error('The pane cannot be pictured right now (the AI Desk window is hidden or minimized). Use read_page instead.');
+      }
+      const s = img.getSize(); if (s.width > 1280) img = img.resize({ width: 1280 });
+      return { content: [{ type: 'image', data: img.toJPEG(70).toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: wc.getTitle() + '\n' + wc.getURL() }] };
+    }
+  }
+  return error('Unknown tool ' + tool);
+}
+function startToolServer() {
+  const server = net.createServer((sock) => {
+    let buf = '';
+    sock.on('data', async (d) => {
+      buf += d.toString('utf8'); const i = buf.indexOf('\n'); if (i < 0) return;
+      let req; try { req = JSON.parse(buf.slice(0, i)); } catch { return sock.end(); }
+      buf = '';
+      let res;
+      if (req.token !== TOKEN) res = error('Not allowed.');
+      else {
+        const win = resolveWin(req.thread);
+        if (!win || win.isDestroyed()) res = error('No AI Desk window is open.');
+        else { try { res = await browserTool(win, req.tool, req.args || {}); } catch (e) { res = error(String(e && e.message || e)); } }
+      }
+      sock.end(JSON.stringify(res) + '\n');
+    });
+    sock.on('error', () => {});
+  });
+  server.on('error', () => {});
+  server.listen(PIPE);
+}
+// What an engine needs to start the browser MCP server for a thread.
+function toolSpec(threadId, script) {
+  return { command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', AIDESK_PIPE: PIPE, AIDESK_TOKEN: TOKEN, AIDESK_THREAD: threadId } };
+}
+function setResolver(fn) { resolveWin = fn; }
+
+module.exports = { setup, paneFor, panes, toUrl, toolSpec, setResolver };

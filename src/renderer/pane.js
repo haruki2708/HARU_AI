@@ -14,6 +14,13 @@ function openPane(target) {
   requestAnimationFrame(() => { paneReport(); desk.invoke('pane:open', target || 'about:blank'); });
   if (!target) setTimeout(() => { $('paneUrl').focus(); $('paneUrl').select(); }, 50);
 }
+// The AI is about to act in the pane: show it without loading anything (main loads the page).
+function revealPane() {
+  if (PANE.open) return;
+  PANE.open = true;
+  $('pane').classList.remove('hidden'); $('paneSplit').classList.remove('hidden'); $('paneBtn').classList.add('on');
+  requestAnimationFrame(paneReport);
+}
 function closePane() {
   PANE.open = false;
   $('pane').classList.add('hidden'); $('paneSplit').classList.add('hidden'); $('paneBtn').classList.remove('on');
@@ -45,6 +52,7 @@ function wirePane() {
     $('paneBack').disabled = !st.back; $('paneFwd').disabled = !st.fwd;
     $('paneReload').textContent = st.loading ? '✕' : '↻';
   });
+  desk.on('pane:reveal', revealPane);
   new ResizeObserver(paneReport).observe($('paneBody'));
   window.addEventListener('resize', paneReport);
   const mo = new MutationObserver(paneCoverCheck);
@@ -120,7 +128,7 @@ function fileCards(files) {
 // ---------- grouping finished steps ----------
 function isStep(it) { return it.k === 'tool' || it.k === 'think'; }
 function stepsSummary(run, cwd) {
-  const created = new Set(), edited = new Set(); let cmd = 0, read = 0, search = 0, used = 0;
+  const created = new Set(), edited = new Set(); let cmd = 0, read = 0, search = 0, browse = 0, used = 0;
   for (const it of run) {
     if (it.k === 'tool' && it.diff && it.diff.length) {
       for (const f of it.diff) { const k = String(f.path || '').toLowerCase(); if (f.kind === 'add' || (f.old === '' && !!f.new)) created.add(k); else edited.add(k); }
@@ -128,6 +136,7 @@ function stepsSummary(run, cwd) {
     } else if (it.k === 'tool' && it.kind === 'cmd') { cmd++; used++; }
     else if (it.k === 'tool' && it.kind === 'read') { read++; used++; }
     else if (it.k === 'tool' && (it.kind === 'search' || it.kind === 'web')) { search++; used++; }
+    else if (it.k === 'tool' && it.kind === 'browser') { browse++; used++; }
   }
   for (const k of created) edited.delete(k);
   const parts = [];
@@ -136,6 +145,7 @@ function stepsSummary(run, cwd) {
   if (cmd) parts.push(tr('chạy {0} lệnh', cmd));
   if (read) parts.push(tr('đọc {0} file', read));
   if (search) parts.push(tr('tìm {0} lần', search));
+  if (browse) parts.push(tr('dùng trình duyệt {0} lần', browse));
   const rest = run.length - used;
   if (rest) parts.push(parts.length ? tr('{0} bước khác', rest) : tr('{0} bước', rest));
   const text = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' ' + tr('và') + ' ' + parts[parts.length - 1] : parts[0] || '';

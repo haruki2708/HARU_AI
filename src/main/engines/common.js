@@ -43,9 +43,21 @@ function prettyCommand(cmd) {
 }
 
 // One line saying what a tool call does, for the card title.
+// AI Desk's browser tools (src/mcp/browser.js), whatever prefix the engine adds (mcp__aidesk_browser__click…).
+const BROWSER_TITLE = {
+  navigate: (a) => T('Trình duyệt: mở {0}', a.url || ''), read_page: () => T('Trình duyệt: đọc trang'), click: (a) => T('Trình duyệt: bấm [{0}]', a.ref),
+  type: (a) => T('Trình duyệt: gõ "{0}"', String(a.text || '').slice(0, 50)), press_key: (a) => T('Trình duyệt: nhấn {0}', a.key || ''),
+  scroll: (a) => T('Trình duyệt: cuộn {0}', a.direction === 'up' ? T('lên') : T('xuống')), back: () => T('Trình duyệt: quay lại'), screenshot: () => T('Trình duyệt: chụp trang'),
+};
+function browserTool(name) {
+  const m = /aidesk[_-]browser[^a-z]*([a-z_]+)$/i.exec(String(name || ''));
+  return m && BROWSER_TITLE[m[1]] ? m[1] : null;
+}
 function toolTitle(name, input) {
   input = input || {};
   const n = String(name || '');
+  const bt = browserTool(n);
+  if (bt) return { kind: 'browser', title: BROWSER_TITLE[bt](input) };
   if (/^mcp__claude-in-chrome__/.test(n)) return { kind: 'web', title: 'Chrome: ' + n.replace('mcp__claude-in-chrome__', '') + (input.url ? ' ' + input.url : '') };
   const file = input.file_path || input.path || input.notebook_path || '';
   if (/^(Bash|PowerShell|shell|exec)/i.test(n)) return { kind: 'cmd', title: input.description || input.command || n };
@@ -66,4 +78,4 @@ function editDiff(name, input) {
   return null;
 }
 
-module.exports = { splitFiles, withFileList, shortJson, ms, toolTitle, editDiff, imageType, prettyCommand };
+module.exports = { splitFiles, withFileList, shortJson, ms, toolTitle, editDiff, imageType, prettyCommand, browserTool, BROWSER_TITLE };

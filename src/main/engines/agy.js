@@ -50,9 +50,15 @@ class AgyEngine {
   async _session() {
     await this.hub.ensure();
     const t = this.thread, rpc = this.hub.rpc;
-    if (t.engineSession && this.hub.loaded.has(t.engineSession)) return t.engineSession;
+    // AI Desk's browser pane as MCP tools for the session; turning them on or off reloads the session.
+    const browser = t.browser !== false && !!this.shared.browserSpec;
+    const mcpServers = [];
+    if (browser) { const s = this.shared.browserSpec(t.id); mcpServers.push({ name: 'aidesk_browser', command: s.command, args: s.args, env: Object.entries(s.env).map(([name, value]) => ({ name, value })) }); }
+    if (t.engineSession && this.hub.loaded.has(t.engineSession) && this.loadedBrowser === browser) return t.engineSession;
+    if (t.engineSession) this.hub.loaded.delete(t.engineSession);
+    this.loadedBrowser = browser;
     let id = t.engineSession, r = null;
-    const base = { cwd: t.cwd, mcpServers: [] };
+    const base = { cwd: t.cwd, mcpServers };
     if (id) {
       this.hub.threads.set(id, this);
       try {
@@ -175,14 +181,16 @@ class AgyEngine {
       case 'tool_call': {
         this.textId = null; this.thinkId = null;
         const kind = { execute: 'cmd', edit: 'edit', read: 'read', search: 'search', fetch: 'web', think: 'other', delete: 'edit', move: 'edit' }[u.kind] || 'other';
-        this.emit({ t: 'tool', id: u.toolCallId, kind, title: u.title || u.kind || T('công cụ'), detail: C.shortJson(u.rawInput || '', 3000), diff: this._diff(u.content) });
+        const bt = C.browserTool(u.title) || C.browserTool((u._meta && u._meta.toolName) || '');
+        this.emit({ t: 'tool', id: u.toolCallId, kind: bt ? 'browser' : kind, title: bt ? C.BROWSER_TITLE[bt](u.rawInput || {}) : (u.title || u.kind || T('công cụ')), detail: C.shortJson(u.rawInput || '', 3000), diff: this._diff(u.content) });
         if (u.status && u.status !== 'pending' && u.status !== 'in_progress') this.emit({ t: 'tool_update', id: u.toolCallId, status: u.status === 'failed' ? 'error' : 'done', output: this._text(u.content) });
         return;
       }
       case 'tool_call_update': {
         const status = u.status === 'completed' ? 'done' : (u.status === 'failed' ? 'error' : undefined);
         const out = this._text(u.content) || (u.rawOutput !== undefined ? C.shortJson(u.rawOutput, 20000) : undefined);
-        this.emit({ t: 'tool_update', id: u.toolCallId, status, title: u.title, output: out || undefined, diff: this._diff(u.content) });
+        // Keep AI Desk's own title for its browser tools (Antigravity's would be "Run mcp_aidesk_browser_click").
+        this.emit({ t: 'tool_update', id: u.toolCallId, status, title: u.title && !C.browserTool(u.title) ? u.title : undefined, output: out || undefined, diff: this._diff(u.content) });
         return;
       }
       case 'plan': return this.emit({ t: 'plan', entries: (u.entries || []).map((e) => ({ text: e.content, status: e.status })) });

@@ -351,7 +351,22 @@
     "Giá API": "API prices",
     "Ghi cache": "Cache write",
     "Ra": "Output",
-    "Model": "Model"
+    "Model": "Model",
+    "ảnh": "image",
+    "Trình duyệt: mở {0}": "Browser: open {0}",
+    "Trình duyệt: đọc trang": "Browser: read the page",
+    "Trình duyệt: bấm [{0}]": "Browser: click [{0}]",
+    "Trình duyệt: gõ \"{0}\"": "Browser: type \"{0}\"",
+    "Trình duyệt: nhấn {0}": "Browser: press {0}",
+    "Trình duyệt: cuộn {0}": "Browser: scroll {0}",
+    "lên": "up",
+    "xuống": "down",
+    "Trình duyệt: quay lại": "Browser: back",
+    "Trình duyệt: chụp trang": "Browser: screenshot",
+    "Trình duyệt": "Browser",
+    "Cho AI dùng trình duyệt ở khung bên phải (riêng luồng này)": "Let the AI use the browser in the right-hand pane (this thread only)",
+    "https://… address, a site name, or a file path": "https://… address, a site name, or a file path",
+    "dùng trình duyệt {0} lần": "used the browser {0} time(s)"
   };
   let lang = 'vi';
   function setLang(l) { lang = l === 'en' ? 'en' : 'vi'; }

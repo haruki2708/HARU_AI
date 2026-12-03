@@ -35,11 +35,13 @@ class ClaudeEngine {
     if (t.engineSession && t.forkNext) a.push('--fork-session'); // a branch: same history, new session id
     // Claude in Chrome (the browser extension): the same browser tools as in Claude's apps.
     if (t.chrome) a.push('--chrome');
+    // AI Desk's browser pane, as MCP tools (on unless the thread turned it off).
+    if (t.browser !== false && this.shared.browserSpec) a.push('--mcp-config', JSON.stringify({ mcpServers: { aidesk_browser: Object.assign({ type: 'stdio' }, this.shared.browserSpec(t.id)) } }));
     return a;
   }
   _start() {
     const args = this._args();
-    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode, chrome: !!this.thread.chrome };
+    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode, chrome: !!this.thread.chrome, browser: this.thread.browser !== false };
     this.stopping = false;
     // File checkpoints (what the terminal's Esc Esc / rewind restores) are off in this mode unless asked for.
     const env = Object.assign({}, process.env, { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true' });
@@ -62,7 +64,7 @@ class ClaudeEngine {
     const t = this.thread;
     const s = this.spawnedWith;
     // Effort and a switch to or from "approve everything" only take effect at start: restart, resuming the session.
-    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all') || s.chrome !== !!t.chrome)) this.dispose();
+    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all') || s.chrome !== !!t.chrome || s.browser !== (t.browser !== false))) this.dispose();
     if (!this.io) this._start();
     else {
       if (s.model !== t.model) { this.io.write({ type: 'control_request', request_id: 'm' + (++this.reqSeq), request: { subtype: 'set_model', model: t.model || 'default' } }); s.model = t.model; }
@@ -199,7 +201,7 @@ class ClaudeEngine {
     if (!Array.isArray(msg.content)) return;
     for (const b of msg.content) {
       if (b.type !== 'tool_result') continue;
-      const out = Array.isArray(b.content) ? b.content.map((c) => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n') : String(b.content || '');
+      const out = Array.isArray(b.content) ? b.content.map((c) => c.type === 'text' ? c.text : c.type === 'image' ? '[' + T('ảnh') + ']' : '[' + c.type + ']').join('\n') : String(b.content || '');
       this.emit({ t: 'tool_update', id: b.tool_use_id, status: b.is_error ? 'error' : 'done', output: out });
     }
   }

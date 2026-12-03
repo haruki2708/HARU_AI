@@ -15,6 +15,14 @@ const Usage = require('./usage');
 const Sessions = require('./sessions');
 const Pane = require('./pane');
 Pane.setup();
+// The browser tools a thread's AI gets (src/mcp/browser.js, run from outside the app archive).
+const BROWSER_MCP = path.join(__dirname, '..', 'mcp', 'browser.js').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+// Which thread each window shows, so the AI of a thread acts in the pane the owner is looking at.
+const viewing = new Map(); // webContents id -> thread id
+Pane.setResolver((threadId) => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && viewing.get(w.webContents.id) === threadId) return w;
+  return (win && !win.isDestroyed()) ? win : BrowserWindow.getAllWindows()[0];
+});
 const { JsonlProcess } = require('./engines/proc');
 
 const IDLE_MS = 10 * 60 * 1000;
@@ -58,6 +66,7 @@ const shared = {
     try { fs.appendFileSync(LEDGER, JSON.stringify(line) + '\n'); } catch {}
   },
   // A quiet refresh a few seconds after a turn (only Antigravity needs a separate process for it).
+  browserSpec(threadId) { return Pane.toolSpec(threadId, BROWSER_MCP); },
   refreshUsage(engine) {
     clearTimeout(this.usageTimers[engine]);
     this.usageTimers[engine] = setTimeout(() => fetchUsage(engine), 4000);
@@ -93,7 +102,7 @@ function saveThread(t, now) {
   if (now) write(); else saveTimers.set(t.id, setTimeout(write, 800));
 }
 function summary(t) {
-  return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned, chrome: !!t.chrome,
+  return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned, chrome: !!t.chrome, browser: t.browser !== false,
     updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
 }
 function publicShared() {
@@ -286,7 +295,7 @@ function publicSettings() { return { paths: settings.paths, folders: settings.fo
 ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
 ipcMain.handle('thread:create', (_e, opts) => {
   const now = Date.now();
-  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, chrome: !!opts.chrome && opts.engine === 'claude',
+  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, chrome: !!opts.chrome && opts.engine === 'claude', browser: opts.browser !== false,
     createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t);
   if (!settings.folders.includes(opts.cwd)) settings.folders.unshift(opts.cwd);
@@ -297,7 +306,7 @@ ipcMain.handle('thread:create', (_e, opts) => {
 });
 ipcMain.handle('thread:update', (_e, id, patch) => {
   const t = threads.get(id); if (!t) return null;
-  for (const k of ['title', 'model', 'effort', 'mode', 'pinned', 'chrome']) if (patch[k] !== undefined) t[k] = patch[k];
+  for (const k of ['title', 'model', 'effort', 'mode', 'pinned', 'chrome', 'browser']) if (patch[k] !== undefined) t[k] = patch[k];
   if (patch.title !== undefined) t.titleSet = true;
   if (patch.model !== undefined) settings.defaults.models[t.engine] = patch.model;
   if (patch.effort !== undefined && patch.effort) settings.defaults.efforts[t.engine] = patch.effort;
@@ -526,6 +535,7 @@ function openThreadWindow(id) {
   w.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') w.webContents.toggleDevTools(); });
   return w;
 }
+ipcMain.handle('thread:viewing', (_e, id) => { viewing.set(_e.sender.id, id); return true; });
 ipcMain.handle('window:open', (_e, id) => { if (threads.has(id)) openThreadWindow(id); return true; });
 function createWindow() {
   win = new BrowserWindow({

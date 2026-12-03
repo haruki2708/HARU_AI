@@ -30,7 +30,8 @@
       "cache": "D:/AI_DESK/.cache/electron"
     },
     "asarUnpack": [
-      "src/main/costscan.js"
+      "src/main/costscan.js",
+      "src/mcp/**"
     ]
   },
   "devDependencies": {
