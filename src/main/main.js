@@ -109,6 +109,7 @@ function engineFor(t) {
 function onEvent(t, ev) {
   t.updatedAt = Date.now();
   if (t.engine !== 'claude') lastActive[t.engine] = Date.now();
+  if (ev.t === 'mode') { t.mode = ev.mode; saveThread(t, true); send('thread:meta', summary(t)); return; }
   if (ev.t === 'session') { t.engineSession = ev.id; delete t.forkNext; saveThread(t, true); return; }
   if (ev.t === 'title') { if (!t.titleSet) { t.title = ev.text; send('thread:meta', summary(t)); saveThread(t); } return; }
   if (ev.t === 'status') {

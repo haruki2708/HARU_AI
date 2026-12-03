@@ -302,6 +302,7 @@ desk.on('thread:meta', (sum) => {
   S.threads.set(sum.id, sum);
   if (S.current && !S.current.draft && S.current.id === sum.id) {
     Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned, chrome: sum.chrome });
+    $('modeSel').value = S.current.mode || 'ask';
     renderHead(); updateRunState();
   }
   sidebarSoon();

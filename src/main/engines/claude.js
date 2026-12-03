@@ -106,6 +106,11 @@ class ClaudeEngine {
     }
     this.io.write({ type: 'control_response', response: { subtype: 'success', request_id: reqId, response } });
     this.emit({ t: 'permission_done', reqId, choice: optionId });
+    // An approved plan ends plan mode (Claude Code goes back to asking): keep the mode menu in step.
+    if (req.tool === 'ExitPlanMode' && optionId !== 'deny' && this.thread.mode === 'plan') {
+      if (this.spawnedWith) this.spawnedWith.mode = 'ask';
+      this.emit({ t: 'mode', mode: 'ask' });
+    }
   }
   dispose() { const io = this.io; this.io = null; if (io) io.kill(); this.busy = false; this.pending = 0; }
 
@@ -196,7 +201,7 @@ class ClaudeEngine {
     const r = m.request;
     if (r.tool_name === 'AskUserQuestion') return this._askAsText(m);
     const { title } = C.toolTitle(r.tool_name, r.input);
-    this.permissions.set(m.request_id, { input: r.input, suggestions: r.permission_suggestions });
+    this.permissions.set(m.request_id, { input: r.input, suggestions: r.permission_suggestions, tool: r.tool_name });
     if (this.thread.mode === 'all') return this.answer(m.request_id, 'once');
     const options = [{ id: 'once', label: 'Cho phép', kind: 'allow' }];
     if (r.permission_suggestions && r.permission_suggestions.length) options.push({ id: 'always', label: 'Cho phép trong cả phiên', kind: 'allow_always' });
