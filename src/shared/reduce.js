@@ -19,7 +19,14 @@
   function apply(thread, ev) {
     const items = thread.items || (thread.items = []);
     switch (ev.t) {
-      case 'user': items.push({ k: 'user', text: ev.text, files: ev.files || [], at: ev.at || Date.now() }); break;
+      case 'user': items.push(Object.assign({ k: 'user', text: ev.text, files: ev.files || [], at: ev.at || Date.now() }, ev.uuid ? { uuid: ev.uuid } : {}, ev.shell ? { shell: true } : {})); break;
+      case 'user_id': {
+        // Claude echoes each message with its id, in order: give it to the first message after the last one with an id.
+        let last = -1;
+        for (let i = items.length - 1; i >= 0; i--) if (items[i].k === 'user' && items[i].uuid) { last = i; break; }
+        for (let i = last + 1; i < items.length; i++) if (items[i].k === 'user' && !items[i].uuid && !items[i].shell) { items[i].uuid = ev.uuid; break; }
+        break;
+      }
       case 'text': {
         const it = find(items, 'text', 'id', ev.id);
         if (it) it.text += ev.delta; else items.push({ k: 'text', id: ev.id, text: ev.delta });

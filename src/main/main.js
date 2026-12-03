@@ -105,7 +105,7 @@ function engineFor(t) {
 function onEvent(t, ev) {
   t.updatedAt = Date.now();
   if (t.engine !== 'claude') lastActive[t.engine] = Date.now();
-  if (ev.t === 'session') { t.engineSession = ev.id; saveThread(t, true); return; }
+  if (ev.t === 'session') { t.engineSession = ev.id; delete t.forkNext; saveThread(t, true); return; }
   if (ev.t === 'title') { if (!t.titleSet) { t.title = ev.text; send('thread:meta', summary(t)); saveThread(t); } return; }
   if (ev.t === 'status') {
     t.state = ev.state;
@@ -188,7 +188,7 @@ const SHELL_TIMEOUT = 5 * 60 * 1000;
 const shells = new Map(); // thread id -> child process
 async function runShell(t, command) {
   const start = Date.now();
-  onEvent(t, { t: 'user', text: '!' + command, files: [], at: start });
+  onEvent(t, { t: 'user', text: '!' + command, files: [], at: start, shell: true });
   if (t.engine === 'codex') {
     try { await engineFor(t).shell(command); } catch (e) { onEvent(t, { t: 'error', message: 'Codex: ' + e.message }); }
     return;
@@ -289,6 +289,35 @@ ipcMain.handle('thread:delete', (_e, id) => {
   threads.delete(id);
   try { fs.unlinkSync(threadFile(id)); } catch {}
   return true;
+});
+// A branch: a new thread with the same history and its own session in the tool (Claude: --fork-session on the first
+// message; Codex: thread/fork; Antigravity: session/fork).
+ipcMain.handle('thread:fork', async (_e, id) => forkThread(threads.get(id)));
+async function forkThread(t) {
+  if (!t) return null;
+  if (!t.engineSession) throw new Error('Luồng chưa có gì để tách nhánh.');
+  let session = t.engineSession, forkNext = false;
+  if (t.engine === 'claude') forkNext = true;
+  else if (t.engine === 'codex') { await hubs.codex.ensure(); const r = await hubs.codex.rpc.request('thread/fork', { threadId: t.engineSession, cwd: t.cwd }); session = r.thread.id; }
+  else { await hubs.agy.ensure(); const r = await hubs.agy.rpc.request('session/fork', { sessionId: t.engineSession, cwd: t.cwd, mcpServers: [] }); session = r.sessionId; }
+  const now = Date.now();
+  const nt = Object.assign(JSON.parse(JSON.stringify(t)), { id: crypto.randomUUID(), title: (t.title || 'Luồng') + ' (nhánh)', titleSet: true, pinned: false, attention: false,
+    state: 'idle', createdAt: now, updatedAt: now, engineSession: session, pendingShell: [] });
+  if (forkNext) nt.forkNext = true; else delete nt.forkNext;
+  for (const it of nt.items) { if (it.k === 'perm' && !it.choice) it.choice = 'expired'; if (it.k === 'tool' && it.status === 'running') it.status = 'error'; }
+  Reduce.apply(nt, { t: 'notice', message: 'Tách nhánh từ luồng "' + (t.title || '') + '". Từ đây hai luồng đi riêng; luồng gốc không đổi.' });
+  threads.set(nt.id, nt); saveThread(nt, true);
+  return summary(nt);
+}
+// Claude: files back to how they were before a message. dry: only list what would change.
+ipcMain.handle('rewind', async (_e, id, uuid, dry) => {
+  const t = threads.get(id); if (!t || t.engine !== 'claude') return null;
+  const e = engineFor(t);
+  if (e.busy) throw new Error('Đợi Claude làm xong lượt này đã.');
+  const r = await e.rewind(uuid, dry);
+  if (!dry && r && r.canRewind !== false) onEvent(t, { t: 'notice', message: 'Đã đưa file về như trước tin nhắn đã chọn' + (t.lastRewindCount ? ' (' + t.lastRewindCount + ' file)' : '') + '.' });
+  if (dry && r) t.lastRewindCount = (r.filesChanged || []).length;
+  return r;
 });
 ipcMain.handle('send', (_e, id, msg) => sendMessage(threads.get(id), msg));
 function sendMessage(t, msg) {
@@ -413,7 +442,29 @@ async function autosend(file) {
       const o = ev.options.find((x) => x.kind === 'allow' || x.kind === 'allow_once') || ev.options[0];
       setTimeout(() => engines.get(t.id).answer(ev.reqId, o.id), 300);
     }
-    if (ev.t === 'turn_done') { await shoot('selftest_done.png'); onEventHook = orig; setTimeout(() => app.quit(), 500); }
+    if (ev.t === 'turn_done') {
+      await shoot('selftest_done.png');
+      const report = {};
+      // job.rewind: file rewind to before the first message (dry run, then real); job.checkFile: does it exist after.
+      if (job.rewind) {
+        const u = t.items.find((x) => x.k === 'user' && x.uuid);
+        report.uuid = u && u.uuid; report.fileBefore = job.checkFile ? fs.existsSync(job.checkFile) : null;
+        try { report.dry = await engines.get(t.id).rewind(u.uuid, true); report.real = await engines.get(t.id).rewind(u.uuid, false); } catch (e) { report.rewindError = e.message; }
+        report.fileAfter = job.checkFile ? fs.existsSync(job.checkFile) : null;
+      }
+      // job.fork: branch the thread, ask the branch job.fork, record its answer and both session ids.
+      if (job.fork) {
+        onEventHook = null;
+        const sum = await forkThread(t); const nt = threads.get(sum.id);
+        report.forkId = nt.id; report.origSession = t.engineSession;
+        await new Promise((resolve) => { onEventHook = (th, e2) => { if (th.id === nt.id && e2.t === 'turn_done') resolve(); }; sendMessage(nt, { text: job.fork, files: [] }); setTimeout(resolve, 120000); });
+        report.forkSession = nt.engineSession; report.forkNextLeft = !!nt.forkNext;
+        report.forkAnswer = (nt.items.filter((x) => x.k === 'text').pop() || {}).text;
+        send('debug:open', nt.id); await shoot('selftest_fork.png');
+      }
+      if (job.rewind || job.fork) fs.writeFileSync(path.join(outDir, 'selftest_report.json'), JSON.stringify(report, null, 1));
+      onEventHook = orig; setTimeout(() => app.quit(), 500);
+    }
   };
   sendMessage(t, { text: job.text, files: job.files || [] });
   // job.stopAfter: press Stop after this many ms (tests interrupting a running turn).

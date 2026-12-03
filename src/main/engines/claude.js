@@ -19,16 +19,19 @@ class ClaudeEngine {
     this.io = null; this.busy = false; this.pending = 0; this.turnStart = 0; this.reqSeq = 0;
     this.blocks = new Map(); this.msgId = ''; this.openText = []; this.permissions = new Map();
     this.spawnedWith = null;
+    this.waiters = new Map(); // control request id -> { resolve, reject }
   }
   exe() { return this.settings.paths.claude; }
   _args() {
     const t = this.thread;
-    const a = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    // --replay-user-messages: each message comes back with its id, which file rewind needs.
+    const a = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--permission-mode', MODES[t.mode] || 'default'];
     if (t.mode === 'all') a.push('--dangerously-skip-permissions');
     if (t.model) a.push('--model', t.model);
     if (t.effort) a.push('--effort', t.effort);
     if (t.engineSession) a.push('--resume', t.engineSession);
+    if (t.engineSession && t.forkNext) a.push('--fork-session'); // a branch: same history, new session id
     // Claude in Chrome (the browser extension): the same browser tools as in Claude's apps.
     if (t.chrome) a.push('--chrome');
     return a;
@@ -37,11 +40,15 @@ class ClaudeEngine {
     const args = this._args();
     this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode, chrome: !!this.thread.chrome };
     this.stopping = false;
-    const io = this.io = new JsonlProcess(this.exe(), args, { cwd: this.thread.cwd });
+    // File checkpoints (what the terminal's Esc Esc / rewind restores) are off in this mode unless asked for.
+    const env = Object.assign({}, process.env, { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true' });
+    const io = this.io = new JsonlProcess(this.exe(), args, { cwd: this.thread.cwd, env });
     io.on('message', (m) => this._onMessage(m));
     io.on('exit', (code, tail) => {
       if (this.io !== io) return;
       this.io = null;
+      for (const w of this.waiters.values()) w.reject(new Error('Claude Code đã dừng'));
+      this.waiters.clear();
       if (this.busy) {
         this.busy = false; this.pending = 0;
         this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: this.stopping ? 'Đã dừng.' : 'Claude Code đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-500) });
@@ -68,6 +75,18 @@ class ClaudeEngine {
     if (!this.busy) { this.busy = true; this.turnStart = Date.now(); this.emit({ t: 'status', state: 'running' }); }
     this.io.write({ type: 'user', message: { role: 'user', content } });
   }
+  // A control request whose answer is needed (rewind).
+  _control(request, timeoutMs = 30000) {
+    if (!this.io) this._start();
+    const id = 'c' + (++this.reqSeq);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.waiters.delete(id); reject(new Error('Claude Code không trả lời')); }, timeoutMs);
+      this.waiters.set(id, { resolve: (r) => { clearTimeout(timer); resolve(r); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+      this.io.write({ type: 'control_request', request_id: id, request });
+    });
+  }
+  // Files back to how they were before a message (Claude Code's checkpoints). dryRun lists what would change.
+  rewind(uuid, dryRun) { return this._control({ subtype: 'rewind_files', user_message_id: uuid, dry_run: !!dryRun }); }
   interrupt() {
     if (!this.io || !this.busy) return;
     // With messages still queued, interrupt would only stop the current one: stop the process instead (the session
@@ -98,6 +117,12 @@ class ClaudeEngine {
         break;
       case 'control_response': {
         const r = m.response && m.response.response;
+        const waiter = m.response && this.waiters.get(m.response.request_id);
+        if (waiter) {
+          this.waiters.delete(m.response.request_id);
+          if (m.response.subtype === 'success') waiter.resolve(r || {}); else waiter.reject(new Error(m.response.error || 'lỗi'));
+          break;
+        }
         if (m.response && m.response.request_id === 'init' && r) {
           if (Array.isArray(r.models)) this.shared.setModels('claude', r.models.map((x) => ({ id: x.value, name: x.displayName, efforts: x.supportedEffortLevels || [] })));
           if (r.account) this.shared.setAccount('claude', (r.account.subscriptionType || '') + (r.account.email ? ' · ' + r.account.email : ''));
@@ -113,7 +138,9 @@ class ClaudeEngine {
         break;
       case 'stream_event': this._stream(m.event || {}); break;
       case 'assistant': this._assistant(m.message || {}, m.parent_tool_use_id); break;
-      case 'user': this._toolResults(m.message || {}); break;
+      case 'user':
+        if (m.isReplay) { if (m.uuid) this.emit({ t: 'user_id', uuid: m.uuid }); break; }
+        this._toolResults(m.message || {}); break;
       case 'rate_limit_event': this._rateLimit(m.rate_limit_info || {}); break;
       case 'result': {
         this.pending = Math.max(0, this.pending - 1);

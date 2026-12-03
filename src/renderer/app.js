@@ -92,7 +92,7 @@ function renderHead() {
   $('engineBadge').textContent = ENGINE_NAME[t.engine] + ' · ' + modelName(t.engine, t.model);
   $('cwdBtn').textContent = t.cwd ? '📁 ' + t.cwd : '📁 Chọn thư mục làm việc';
   $('cwdBtn').title = t.draft ? 'Đổi thư mục làm việc' : 'Mở thư mục trong Explorer';
-  $('pinBtn').classList.toggle('hidden', !!t.draft); $('deleteBtn').classList.toggle('hidden', !!t.draft);
+  $('pinBtn').classList.toggle('hidden', !!t.draft); $('deleteBtn').classList.toggle('hidden', !!t.draft); $('forkBtn').classList.toggle('hidden', !!t.draft);
   $('pinBtn').classList.toggle('on', !!t.pinned);
 }
 function renderThread() {
@@ -129,7 +129,12 @@ function renderItem(it, i) {
       wrap.classList.add('user');
       const b = el('div', 'bubble', it.text);
       if (it.files && it.files.length) b.append(fileChips(it.files, false));
-      wrap.append(b); break;
+      wrap.append(b);
+      if (S.current.engine === 'claude' && it.uuid && !it.shell) {
+        const rw = el('button', 'rewind', '↶ Hoàn tác file từ đây'); rw.title = 'Đưa các file Claude đã sửa về như trước tin nhắn này (cuộc trò chuyện giữ nguyên)';
+        rw.onclick = () => rewindTo(it.uuid); wrap.append(rw);
+      }
+      break;
     }
     case 'text': { const d = el('div', 'text'); d.innerHTML = md(it.text); addCopy(d); wrap.append(d); break; }
     case 'think': {
@@ -531,6 +536,13 @@ const APP_COMMANDS = [
     desk.invoke('thread:update', S.current.id, { title: a });
   } },
   { name: 'pin', description: 'Ghim hoặc bỏ ghim luồng', run: () => { if (!S.current.draft) $('pinBtn').click(); } },
+  { name: 'fork', description: 'Tách nhánh: bản sao luồng này để thử hướng khác (luồng gốc giữ nguyên)', run: () => forkThread() },
+  { name: 'rewind', description: 'Claude: đưa file về như trước tin nhắn gần nhất (hoặc bấm ↶ dưới một tin nhắn)', run: () => {
+    if (S.current.engine !== 'claude') return toast('Hoàn tác file chỉ có với Claude Code.');
+    const last = [...S.current.items].reverse().find((x) => x.k === 'user' && x.uuid && !x.shell);
+    if (!last) return toast('Chưa có tin nhắn nào có điểm lưu file.');
+    rewindTo(last.uuid);
+  } },
   { name: 'stop', description: 'Dừng việc đang chạy', run: () => { if (!S.current.draft) desk.invoke('stop', S.current.id); } },
   { name: 'login', description: 'Mở cửa sổ đăng nhập của công cụ đang dùng', run: () => desk.invoke('terminal', S.current.engine, 'login') },
   { name: 'terminal', description: 'Mở công cụ đang dùng trong terminal', run: () => desk.invoke('terminal', S.current.engine, 'shell') },
@@ -667,6 +679,25 @@ function openSettings(tab) {
   if (S.tab === 'usage') loadUsage(USAGE_ORDER);
 }
 
+// ---------- branch and rewind ----------
+async function forkThread() {
+  const t = S.current; if (!t || t.draft) return;
+  if (summaryOf() && summaryOf().state === 'running') return toast('Đợi luồng làm xong lượt này rồi hãy tách nhánh.');
+  try { const sum = await desk.invoke('thread:fork', t.id); S.threads.set(sum.id, sum); renderSidebar(); openThread(sum.id); toast('Đã tách nhánh. Luồng gốc giữ nguyên.'); }
+  catch (e) { toast('Không tách được: ' + String(e.message || e).replace(/^Error invoking remote method [^:]+: (Error: )?/, '')); }
+}
+async function rewindTo(uuid) {
+  const t = S.current;
+  const clean = (e) => String(e.message || e).replace(/^Error invoking remote method [^:]+: (Error: )?/, '');
+  let r;
+  try { r = await desk.invoke('rewind', t.id, uuid, true); } catch (e) { return toast('Không hoàn tác được: ' + clean(e)); }
+  if (!r || r.canRewind === false) return toast('Không hoàn tác được' + (r && r.error ? ': ' + r.error : ': tin nhắn này không có điểm lưu file.'));
+  const files = r.filesChanged || [];
+  if (!files.length) return toast('Từ tin nhắn này tới giờ Claude chưa sửa file nào.');
+  if (!window.confirm('Đưa ' + files.length + ' file về như trước tin nhắn này?\n\n' + files.slice(0, 15).join('\n') + (files.length > 15 ? '\n…' : '') + '\n\nCuộc trò chuyện giữ nguyên. Thay đổi bạn tự làm trên các file này sau đó cũng mất.')) return;
+  try { await desk.invoke('rewind', t.id, uuid, false); toast('Đã đưa ' + files.length + ' file về.'); } catch (e) { toast('Không hoàn tác được: ' + clean(e)); }
+}
+
 // ---------- sessions started outside AI Desk ----------
 async function openImport(cwd) {
   $('importTitle').textContent = 'Phiên trong ' + base(cwd);
@@ -709,6 +740,7 @@ function wire() {
   $('cwdBtn').onclick = () => { if (S.current.draft) pickDraftFolder(); else desk.invoke('open', S.current.cwd); };
   $('title').onchange = () => { if (!S.current.draft) desk.invoke('thread:update', S.current.id, { title: $('title').value.trim() || 'Luồng mới' }); };
   $('title').onkeydown = (e) => { if (e.key === 'Enter') $('input').focus(); };
+  $('forkBtn').onclick = () => forkThread();
   $('pinBtn').onclick = () => { S.current.pinned = !S.current.pinned; desk.invoke('thread:update', S.current.id, { pinned: S.current.pinned }); renderHead(); };
   $('deleteBtn').onclick = async () => {
     if (!window.confirm('Xoá luồng "' + (S.current.title || 'Luồng mới') + '" khỏi AI Desk?\n(Phiên trong công cụ gốc vẫn còn.)')) return;

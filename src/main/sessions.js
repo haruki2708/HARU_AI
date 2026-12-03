@@ -89,7 +89,7 @@ function importClaude(cwd, id) {
       }
       if (m.isMeta) continue;
       const text = cleanUser(userText(content));
-      if (text) apply({ t: 'user', text, files: [], at: Date.parse(m.timestamp) || 0 });
+      if (text) apply({ t: 'user', text, files: [], at: Date.parse(m.timestamp) || 0, uuid: text.startsWith('/') ? undefined : m.uuid });
     } else if (m.type === 'assistant' && m.message) {
       if (m.message.model && m.message.model !== '<synthetic>') model = m.message.model;
       for (const b of m.message.content || []) {
