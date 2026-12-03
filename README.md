@@ -1,7 +1,5 @@
 # HARU AI
 
-(Trước 03/12/2026 tên là AI Desk; thư mục mã nguồn vẫn là D:\AI_DESK.)
-
 Một cửa sổ cho ba công cụ lập trình bằng AI trên máy này: **Claude Code**, **Codex** và **Antigravity**. Dùng nội bộ.
 
 Mở app: `dist\win-unpacked\HARU AI.exe` (có lối tắt "HARU AI" ngoài màn hình).
