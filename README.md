@@ -11,6 +11,9 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
 - **Dự án**: mỗi thư mục làm việc là một dự án; trang dự án có các luồng của nó, Luồng mới, Phiên làm ngoài AI Desk, Mở thư mục.
 - **Giao diện và ngôn ngữ** (Thêm → Giao diện và ngôn ngữ): Tiếng Việt hoặc English, hình nền (ảnh mặc định, ảnh khác của bạn, hoặc tắt), độ tối của hình nền, mục nào hiện ở thanh bên. Tin nhắn đã có trong luồng giữ nguyên ngôn ngữ lúc viết.
 - **Nút mic**: nhấn Win + H để nói, Windows gõ chữ vào ô chat.
+- **Các bước gộp lại**: hai bước liên tiếp trở lên đã xong (đọc, sửa, chạy lệnh…) gộp thành một dòng kiểu "Đã sửa 2 file, chạy 3 lệnh và 5 bước khác ›"; bấm để mở ra. Ô xin phép, câu hỏi và bước đang chạy không bao giờ bị gộp.
+- **Thẻ file**: cuối mỗi lượt có thẻ cho các file AI vừa tạo hoặc sửa: Xem (ở khung bên phải), Mở (bằng chương trình mặc định), Hiện trong thư mục, Lưu một bản sao.
+- **Khung bên phải** (nút quả địa cầu trên thanh trên): trình duyệt nhỏ xem trang web, trang HTML, PDF, ảnh, file chữ; gõ địa chỉ web, đường dẫn file hoặc từ khoá. Link tới file trong câu trả lời mở ở đây; link web mở bằng trình duyệt thường. Kéo mép trái để đổi độ rộng.
 - **Luồng mới** (Ctrl+N): chọn thư mục làm việc, công cụ, model, mức suy nghĩ, chế độ quyền rồi gõ việc. Enter gửi, Shift+Enter xuống dòng.
 - **Đính kèm**: kéo thả tệp hoặc ảnh vào cửa sổ, dán ảnh (Ctrl+V), hoặc bấm ＋. Ảnh được gửi cho model xem; tệp khác được báo bằng đường dẫn.
 - **Đang chạy**: nút ■ (hoặc Esc) để dừng. Gõ thêm rồi gửi khi máy đang làm: Codex nhận ngay vào việc đang làm; Claude và Antigravity làm lời đó ngay sau khi lượt hiện tại xong.

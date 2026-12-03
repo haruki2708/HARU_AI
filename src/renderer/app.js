@@ -232,7 +232,19 @@ function renderThread() {
     if (t.cwd) { const imp = el('button', 'btn ghost'); imp.append(icon('down', 15), el('span', '', tr('Mở phiên đã làm ngoài AI Desk trong {0}…', base(t.cwd)))); imp.onclick = () => openImport(t.cwd); welcome.append(imp); }
   } else {
     welcome.classList.add('hidden'); box.classList.remove('hidden');
-    t.items.forEach((it, i) => { const e = renderItem(it, i); S.els[i] = e; box.append(e); });
+    // Two or more finished steps in a row fold into one line ("Edited 2 files, ran 3 commands…"). A step still running,
+    // and permission and question cards, are never folded away.
+    const running = !!(summaryOf() && summaryOf().state === 'running');
+    const items = t.items;
+    let i = 0;
+    while (i < items.length) {
+      if (isStep(items[i])) {
+        let j = i; while (j < items.length && isStep(items[j])) j++;
+        const run = items.slice(i, j);
+        if (run.length >= 2 && !run.some((x) => x.status === 'running') && !(j === items.length && running)) { box.append(stepsGroup(run, i, t.cwd)); i = j; continue; }
+      }
+      const e = renderItem(items[i], i); S.els[i] = e; box.append(e); i++;
+    }
     box.append(workingEl());
   }
   updateRunState();
@@ -272,6 +284,8 @@ function renderItem(it, i) {
     case 'turn': {
       const d = el('div', 'turn' + (it.error ? ' err' : ''));
       d.textContent = (it.error ? '⚠ ' + it.error : '✓ ' + tr('Xong')) + (it.ms ? ' · ' + secs(it.ms) : '') + (it.usage ? ' · ' + it.usage : '');
+      const files = turnFiles(S.current.items, i, S.current.cwd);
+      if (files.length) wrap.append(fileCards(files));
       wrap.append(d); break;
     }
     case 'err': wrap.append(el('div', 'err', '⚠ ' + it.text)); break;

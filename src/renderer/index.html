@@ -35,6 +35,7 @@
       </div>
       <span class="grow"></span>
       <span id="engineBadge" class="badge"></span>
+      <button id="paneBtn" class="icon-btn" data-tr-title="Khung bên phải: trình duyệt và xem trước file"></button>
       <button id="exportBtn" class="pill" data-tr-title="Xuất cuộc trò chuyện ra file Markdown"></button>
     </header>
     <section id="chatView">
@@ -68,6 +69,18 @@
     </section>
     <section id="pageView" class="hidden"></section>
   </main>
+  <div id="paneSplit" class="hidden"></div>
+  <aside id="pane" class="hidden">
+    <div class="pane-bar">
+      <button id="paneBack" class="icon-btn" data-tr-title="Quay lại"></button>
+      <button id="paneFwd" class="icon-btn" data-tr-title="Tiến tới"></button>
+      <button id="paneReload" class="icon-btn" data-tr-title="Tải lại">↻</button>
+      <input id="paneUrl" spellcheck="false">
+      <button id="paneExt" class="icon-btn" data-tr-title="Mở bằng trình duyệt hoặc chương trình mặc định"></button>
+      <button id="paneClose" class="icon-btn" data-tr-title="Đóng khung">✕</button>
+    </div>
+    <div id="paneBody"><div class="pane-empty"></div></div>
+  </aside>
 </div>
 <div id="drop" class="hidden"><div data-tr="Thả tệp vào đây để đính kèm"></div></div>
 <div id="settings" class="modal hidden">
@@ -103,6 +116,7 @@
 <script src="../shared/reduce.js"></script>
 <script src="../shared/i18n.js"></script>
 <script src="app.js"></script>
+<script src="pane.js"></script>
 <script src="pages.js"></script>
 </body>
 </html>

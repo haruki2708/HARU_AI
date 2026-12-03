@@ -500,6 +500,7 @@ async function openImport(cwd) {
 // ---------- wiring ----------
 function wire() {
   setIcon('hideSide', 'sidebar'); setIcon('showSide', 'sidebar'); setIcon('navBack', 'left'); setIcon('navFwd', 'right');
+  wirePane();
   setIcon('openSettings', 'gear'); setIcon('threadMenuBtn', 'chevron', 16); setIcon('attachBtn', 'plus'); setIcon('micBtn', 'mic');
   const setSide = (hide) => { document.body.classList.toggle('side-hidden', hide); $('showSide').classList.toggle('hidden', !hide); localStorage.setItem('sideHidden', hide ? '1' : ''); };
   $('hideSide').onclick = () => setSide(true); $('showSide').onclick = () => setSide(false);
@@ -565,7 +566,11 @@ function wire() {
   });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
-    if (a) { e.preventDefault(); desk.invoke('open', a.getAttribute('href')); }
+    if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    // A link to a local file opens in the right-hand pane; web links open in the normal browser.
+    if (/^file:/i.test(href) || /^[a-z]:[\\/]/i.test(href)) openPane(href); else desk.invoke('open', href);
   });
   document.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
@@ -604,6 +609,7 @@ function wire() {
   if (open === 'search') openSearch();
   if (open === 'more') openMoreMenu(document.querySelector('#sideNav .nav-item:last-child'));
   if (open === 'commands') openSettings('commands');
+  if (q.get('pane')) setTimeout(() => openPane(q.get('pane')), 400);
   if (open === 'slash') { $('input').value = '/'; updateSlash(); }
   if (open === 'import' || open === 'import-open') { const f = S.settings.folders.find((x) => /scratch$/i.test(x)) || S.settings.folders[0]; openImport(f); if (open === 'import-open') setTimeout(() => { const b = document.querySelector('#importList .btn'); if (b) b.click(); }, 6000); }
   if (open === 'at') { newDraft('D:/AI_DESK'); $('input').value = 'xem @main'; $('input').focus(); $('input').setSelectionRange(9, 9); updateSlash(); setTimeout(updateSlash, 1500); }

@@ -13,6 +13,8 @@ const { CodexHub, CodexEngine, CODEX_COMMANDS } = require('./engines/codex');
 const { AgyHub, AgyEngine, AGY_FALLBACK_COMMANDS } = require('./engines/agy');
 const Usage = require('./usage');
 const Sessions = require('./sessions');
+const Pane = require('./pane');
+Pane.setup();
 const { JsonlProcess } = require('./engines/proc');
 
 const IDLE_MS = 10 * 60 * 1000;
@@ -444,6 +446,13 @@ ipcMain.handle('open', (_e, target) => {
   if (fs.existsSync(p)) return fs.statSync(p).isDirectory() ? shell.openPath(p) : shell.showItemInFolder(p);
   return false;
 });
+ipcMain.handle('file:saveCopy', async (_e, f) => {
+  if (!fs.existsSync(f)) return null;
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(_e.sender) || win, { title: T('Lưu một bản sao…'), defaultPath: path.join(app.getPath('downloads'), path.basename(f)) });
+  if (r.canceled || !r.filePath) return null;
+  fs.copyFileSync(f, r.filePath);
+  return r.filePath;
+});
 ipcMain.handle('models:refresh', (_e, engine) => refreshModels(engine));
 ipcMain.handle('usage:get', (_e, engine) => fetchUsage(engine));
 ipcMain.handle('terminal', (_e, engine, kind) => openTerminal(engine, kind));
@@ -479,7 +488,9 @@ function createWindow() {
   });
   win.removeMenu();
   const openArg = process.argv.find((x) => x.startsWith('--open='));
-  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), openArg ? { query: { open: openArg.slice(7) } } : undefined);
+  const paneArg = process.argv.find((x) => x.startsWith('--pane='));
+  const query = Object.assign({}, openArg ? { open: openArg.slice(7) } : {}, paneArg ? { pane: paneArg.slice(7) } : {});
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), Object.keys(query).length ? { query } : undefined);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('focus', () => win.flashFrame(false));
@@ -487,7 +498,10 @@ function createWindow() {
   win.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools(); });
   const shot = process.argv.find((a) => a.startsWith('--shot='));
   if (shot) win.webContents.once('did-finish-load', () => setTimeout(async () => {
-    const img = await win.webContents.capturePage(); fs.writeFileSync(shot.slice(7), img.toPNG()); app.quit();
+    const img = await win.webContents.capturePage(); fs.writeFileSync(shot.slice(7), img.toPNG());
+    const p = Pane.panes.get(win.id);
+    if (p && p.attached) { const pi = await p.view.webContents.capturePage(); fs.writeFileSync(shot.slice(7).replace(/\.png$/i, '_pane.png'), pi.toPNG()); }
+    app.quit();
   }, Number((process.argv.find((a) => a.startsWith('--shot-delay=')) || '=2500').split('=')[1])));
 }
 
