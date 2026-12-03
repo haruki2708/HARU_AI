@@ -92,7 +92,8 @@ async function fetchUsage(engine) {
   shared.setUsageData(engine, data);
   return shared.usage[engine];
 }
-function send(channel, ...args) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); }
+// Every AI Desk window gets every update (a thread can be open in its own window, side by side with the main one).
+function send(channel, ...args) { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, ...args); }
 
 // ---------- engines ----------
 function engineFor(t) {
@@ -127,7 +128,7 @@ function onEvent(t, ev) {
   if (ev.t === 'permission' || ev.t === 'permission_done' || ev.t === 'turn_done') send('thread:meta', summary(t));
 }
 function notify(t, body) {
-  if (!win || win.isFocused()) return;
+  if (BrowserWindow.getFocusedWindow()) return;
   try { const n = new Notification({ title: t.title || 'AI Desk', body, silent: false }); n.on('failed', (_e, err) => console.error('notification failed:', err)); n.show(); } catch {}
   win.flashFrame(true);
 }
@@ -365,16 +366,16 @@ ipcMain.handle('sessions:import', async (_e, s, cwd) => {
 });
 ipcMain.handle('files:list', (_e, cwd) => (cwd && fs.existsSync(cwd) ? listFiles(cwd) : []));
 ipcMain.handle('answer', (_e, id, reqId, optionId) => { const e = engines.get(id); if (e) e.answer(reqId, optionId); return true; });
-ipcMain.handle('folder:pick', async () => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: 'Chọn thư mục dự án' });
+ipcMain.handle('folder:pick', async (_e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(_e.sender) || win, { properties: ['openDirectory'], title: 'Chọn thư mục dự án' });
   if (r.canceled || !r.filePaths[0]) return null;
   const dir = r.filePaths[0];
   if (!settings.folders.includes(dir)) { settings.folders.unshift(dir); saveSettings(); }
   return dir;
 });
 ipcMain.handle('folder:remove', (_e, dir) => { settings.folders = settings.folders.filter((f) => f !== dir); saveSettings(); return settings.folders; });
-ipcMain.handle('files:pick', async () => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], title: 'Đính kèm tệp' });
+ipcMain.handle('files:pick', async (_e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(_e.sender) || win, { properties: ['openFile', 'multiSelections'], title: 'Đính kèm tệp' });
   return r.canceled ? [] : r.filePaths;
 });
 ipcMain.handle('paste:image', (_e, base64, ext) => {
@@ -400,6 +401,21 @@ ipcMain.handle('settings:paths', (_e, paths) => {
 ipcMain.handle('settings:detect', () => { settings.paths = detect(); saveSettings(); return publicSettings(); });
 
 // ---------- window ----------
+// One thread in a window of its own (snap two windows side by side with Win+Left / Win+Right).
+function openThreadWindow(id) {
+  const w = new BrowserWindow({
+    width: 960, height: 900, minWidth: 600, minHeight: 500, backgroundColor: '#1d1d1b', title: 'AI Desk', autoHideMenuBar: true,
+    icon: nativeImage.createFromPath(path.join(__dirname, '..', 'renderer', 'icon.png')),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
+  });
+  w.removeMenu();
+  w.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { open: id, solo: '1' } });
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') w.webContents.toggleDevTools(); });
+  return w;
+}
+ipcMain.handle('window:open', (_e, id) => { if (threads.has(id)) openThreadWindow(id); return true; });
 function createWindow() {
   win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#1d1d1b', title: 'AI Desk', autoHideMenuBar: true,
@@ -467,7 +483,18 @@ async function autosend(file) {
         report.forkAnswer = (nt.items.filter((x) => x.k === 'text').pop() || {}).text;
         send('debug:open', nt.id); await shoot('selftest_fork.png');
       }
-      if (job.rewind || job.fork) fs.writeFileSync(path.join(outDir, 'selftest_report.json'), JSON.stringify(report, null, 1));
+      // job.window: open the thread in its own window, send job.window, check that the reply reaches that window.
+      if (job.window) {
+        onEventHook = null;
+        const w = openThreadWindow(t.id);
+        await new Promise((r) => setTimeout(r, 3000));
+        await new Promise((resolve) => { onEventHook = (th, e2) => { if (th.id === t.id && e2.t === 'turn_done') resolve(); }; sendMessage(t, { text: job.window, files: [] }); setTimeout(resolve, 120000); });
+        await new Promise((r) => setTimeout(r, 1500));
+        report.windowTexts = await w.webContents.executeJavaScript('[...document.querySelectorAll(".it .text")].map((x) => x.textContent.trim())');
+        report.windowSolo = await w.webContents.executeJavaScript('document.body.classList.contains("solo")');
+        try { const img = await w.webContents.capturePage(); fs.writeFileSync(path.join(outDir, 'selftest_window.png'), img.toPNG()); } catch {}
+      }
+      if (job.rewind || job.fork || job.window) fs.writeFileSync(path.join(outDir, 'selftest_report.json'), JSON.stringify(report, null, 1));
       onEventHook = orig; setTimeout(() => app.quit(), 500);
     }
   };

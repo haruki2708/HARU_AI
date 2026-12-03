@@ -210,5 +210,6 @@ details.card[open] > summary { border-bottom: 1px solid var(--line); }
 .it.user .rewind { display: none; margin: 4px 0 0 auto; background: none; border: 0; color: var(--dim); font-size: 12px; cursor: pointer; }
 .it.user:hover .rewind { display: block; }
 .it.user .rewind:hover { color: var(--accent2); }
+body.solo #side { display: none; }
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--panel2); padding: 8px 16px; border-radius: 10px; z-index: 60; font-size: 13px; white-space: pre-line; max-width: 80vw; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #44443f; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }

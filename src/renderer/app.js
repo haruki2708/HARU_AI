@@ -92,7 +92,7 @@ function renderHead() {
   $('engineBadge').textContent = ENGINE_NAME[t.engine] + ' · ' + modelName(t.engine, t.model);
   $('cwdBtn').textContent = t.cwd ? '📁 ' + t.cwd : '📁 Chọn thư mục làm việc';
   $('cwdBtn').title = t.draft ? 'Đổi thư mục làm việc' : 'Mở thư mục trong Explorer';
-  $('pinBtn').classList.toggle('hidden', !!t.draft); $('deleteBtn').classList.toggle('hidden', !!t.draft); $('forkBtn').classList.toggle('hidden', !!t.draft);
+  $('pinBtn').classList.toggle('hidden', !!t.draft); $('deleteBtn').classList.toggle('hidden', !!t.draft); $('forkBtn').classList.toggle('hidden', !!t.draft); $('winBtn').classList.toggle('hidden', !!t.draft);
   $('pinBtn').classList.toggle('on', !!t.pinned);
 }
 function renderThread() {
@@ -541,6 +541,7 @@ const APP_COMMANDS = [
     const t = S.current; const acc = (S.shared.accounts || {})[t.engine] || '';
     toast([ENGINE_NAME[t.engine] + (acc ? ' · ' + acc : ''), 'Model: ' + (t.model || 'mặc định') + (t.effort ? ' · suy nghĩ ' + (EFF[t.effort] || t.effort) : ''), 'Chế độ: ' + (MODE_NAME[t.mode] || t.mode), 'Thư mục: ' + (t.cwd || ''), 'Phiên: ' + (t.engineSession || 'chưa có')].join(String.fromCharCode(10)), 9000);
   } },
+  { name: 'window', description: 'Mở luồng này ở cửa sổ riêng để xem song song (Win + ← / → để xếp cạnh nhau)', run: () => { if (!S.current.draft) desk.invoke('window:open', S.current.id); } },
   { name: 'fork', description: 'Tách nhánh: bản sao luồng này để thử hướng khác (luồng gốc giữ nguyên)', run: () => forkThread() },
   { name: 'rewind', description: 'Claude: đưa file về như trước tin nhắn gần nhất (hoặc bấm ↶ dưới một tin nhắn)', run: () => {
     if (S.current.engine !== 'claude') return toast('Hoàn tác file chỉ có với Claude Code.');
@@ -746,6 +747,7 @@ function wire() {
   $('title').onchange = () => { if (!S.current.draft) desk.invoke('thread:update', S.current.id, { title: $('title').value.trim() || 'Luồng mới' }); };
   $('title').onkeydown = (e) => { if (e.key === 'Enter') $('input').focus(); };
   $('forkBtn').onclick = () => forkThread();
+  $('winBtn').onclick = () => { if (!S.current.draft) desk.invoke('window:open', S.current.id); };
   $('pinBtn').onclick = () => { S.current.pinned = !S.current.pinned; desk.invoke('thread:update', S.current.id, { pinned: S.current.pinned }); renderHead(); };
   $('deleteBtn').onclick = async () => {
     if (!window.confirm('Xoá luồng "' + (S.current.title || 'Luồng mới') + '" khỏi AI Desk?\n(Phiên trong công cụ gốc vẫn còn.)')) return;
@@ -811,6 +813,8 @@ function wire() {
   wire();
   renderSidebar();
   const open = new URLSearchParams(location.search).get('open');
+  // A window for one thread: no thread list, so two fit side by side.
+  if (new URLSearchParams(location.search).get('solo')) document.body.classList.add('solo');
   if (open && S.threads.has(open)) openThread(open); else newDraft();
   if (open === 'settings') openSettings('accounts');
   if (open === 'usage') openSettings('usage');
