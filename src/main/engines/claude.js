@@ -237,6 +237,14 @@ class ClaudeEngine {
     // Only until get_usage has answered once (it also has the per-model limits).
     const cur = this.shared.usage.claude;
     if (!cur || !cur.plan) this.shared.setUsageData('claude', U.fromClaudeEvent(info));
+    // Nearly or fully used up (and no paid extra usage covering it): say so in the thread, once per window and reset.
+    if ((info.status === 'allowed_warning' || info.status === 'rejected') && !info.isUsingOverage) {
+      const key = info.status + '|' + (info.rateLimitType || '') + '|' + (info.resetsAt || '');
+      if (this.thread.limitShown !== key) {
+        this.thread.limitShown = key;
+        this.emit({ t: 'limit', engine: 'claude', status: info.status, window: info.rateLimitType || '', resetsAt: info.resetsAt || 0, used: typeof info.utilization === 'number' ? info.utilization : null });
+      }
+    }
   }
 }
 

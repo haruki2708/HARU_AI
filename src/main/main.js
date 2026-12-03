@@ -149,7 +149,10 @@ function onEvent(t, ev) {
   }
   if (ev.t === 'permission') { t.attention = true; notify(t, T('Đang chờ bạn cho phép: {0}', ev.title)); }
   if (ev.t === 'permission_done') t.attention = (t.items || []).some((i) => i.k === 'perm' && !i.choice && i.reqId !== ev.reqId);
+  const before = (t.items || []).length;
   Reduce.apply(t, ev);
+  if (t.items.length > before) t.items[t.items.length - 1].eng = t.engine;
+  if (ev.t === 'turn_done' && t.synced) t.synced[t.engine] = t.items.length;
   send('thread:event', t.id, ev);
   if (onEventHook) onEventHook(t, ev);
   if (ev.t === 'turn_done') { t.attention = false; notify(t, ev.error ? T('Dừng: {0}', ev.error.slice(0, 120)) : T('Xong.')); saveThread(t, true); }
@@ -362,11 +365,78 @@ function sendMessage(t, msg) {
   const text = String(msg.text || '').trim(); const files = (msg.files || []).filter((f) => fs.existsSync(f));
   if (!text && !files.length) return false;
   if (!t.title) { t.title = text.split('\n')[0].slice(0, 70) || T('Luồng mới'); send('thread:meta', summary(t)); }
-  onEvent(t, { t: 'user', text, files, at: Date.now(), awaitId: t.engine === 'claude' });
-  const toModel = withShellContext(t, text);
+  const ho = handoffFor(t);
+  onEvent(t, Object.assign({ t: 'user', text, files, at: Date.now(), awaitId: t.engine === 'claude' }, ho ? { handoff: ho.count } : {}));
+  if (t.synced) t.synced[t.engine] = t.items.length;
+  let toModel = withShellContext(t, text);
+  if (ho) toModel = ho.text + toModel;
   Promise.resolve().then(() => engineFor(t).send({ text: toModel, files })).catch((err) => onEvent(t, { t: 'error', message: String(err && err.message || err) }));
   return true;
 }
+// ---------- switching a thread to another tool (when one runs out of usage) ----------
+// The thread keeps its items; each tool keeps its own session (t.sessions). t.synced[engine] counts the items that tool
+// has seen, so the first message after a switch carries the part it missed (handoffFor), built from the items without
+// any model call.
+const ENGINE_TITLE = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+const HANDOFF_BUDGET = 120000; // characters of earlier conversation sent along
+function handoffFor(t) {
+  if (!t.synced) return null;
+  const from = t.synced[t.engine] || 0;
+  const missed = t.items.slice(from).filter((it) => ['user', 'text', 'tool', 'err', 'question'].includes(it.k));
+  if (!missed.length) return null;
+  const who = (it) => ENGINE_TITLE[it.eng || t.firstEngine] || T('Trợ lý');
+  const blocks = missed.map((it) => {
+    if (it.k === 'user') return '### ' + T('Người dùng') + '\n' + (it.shell ? '! ' : '') + (it.text || '') + (it.files && it.files.length ? '\n(' + T('kèm file: {0}', it.files.join(', ')) + ')' : '');
+    if (it.k === 'text') return '### ' + who(it) + '\n' + (it.text || '');
+    if (it.k === 'err') return '(' + T('Lỗi: {0}', String(it.text || it.message || '').slice(0, 300)) + ')';
+    if (it.k === 'question') return '(' + who(it) + ' ' + T('hỏi người dùng') + ': ' + (it.questions || []).map((q) => q.question).join(' / ') + ')';
+    const files = (it.diff || []).map((f) => f.path).filter(Boolean);
+    const out = String(it.output || '').trim();
+    return '- [' + who(it) + '] ' + (it.title || it.kind || '') + (it.status === 'error' ? ' (' + T('lỗi') + ')' : '') + (files.length ? ' — ' + files.join(', ') : '')
+      + (out && !files.length ? '\n  ' + out.slice(0, 300).replace(/\n/g, '\n  ') + (out.length > 300 ? ' …' : '') : '');
+  });
+  // Over budget: the first message (the task) and as much of the end as fits.
+  let body = blocks.join('\n\n');
+  if (body.length > HANDOFF_BUDGET) {
+    const head = blocks[0].slice(0, 8000); const tail = []; let size = head.length;
+    for (let i = blocks.length - 1; i > 0 && size + blocks[i].length < HANDOFF_BUDGET; i--) { tail.unshift(blocks[i]); size += blocks[i].length + 2; }
+    body = head + '\n\n(' + T('… lược bớt {0} mục ở giữa …', blocks.length - 1 - tail.length) + ')\n\n' + tail.join('\n\n');
+  }
+  const before = [...new Set(missed.map((it) => ENGINE_TITLE[it.eng || t.firstEngine]).filter((x) => x && x !== ENGINE_TITLE[t.engine]))].join(', ') || T('công cụ khác');
+  const text = T('[HARU AI · bàn giao] Phần trước của cuộc trò chuyện này do {0} làm, trong cùng thư mục làm việc. Người dùng đã chuyển sang bạn ({1}) để làm tiếp. Dưới đây là phần bạn chưa thấy. Các file đã tạo hoặc sửa vẫn nằm trên đĩa: hãy xem lại trạng thái hiện tại của file (ví dụ git status, git diff) trước khi sửa tiếp, vì lượt cuối có thể đã dừng giữa chừng. Nếu thư mục có file hướng dẫn mà bạn không tự đọc (CLAUDE.md, AGENTS.md, GEMINI.md), hãy đọc trước. Trả lời bằng ngôn ngữ của người dùng.', before, ENGINE_TITLE[t.engine])
+    + '\n<previous_conversation>\n' + body + '\n</previous_conversation>\n\n' + T('Tin nhắn mới của người dùng:') + '\n';
+  return { text, count: missed.length };
+}
+function switchThreadEngine(id, engine) {
+  const t = threads.get(id);
+  if (!t || !ENGINE_TITLE[engine]) return { error: 'bad request' };
+  if (engine === t.engine) return { summary: summary(t) };
+  const e = engines.get(id);
+  if (t.state === 'running' || (e && e.busy)) return { error: T('Đợi lượt đang chạy xong (hoặc bấm dừng) rồi hãy đổi công cụ.') };
+  if (e) { try { e.dispose(); } catch {} engines.delete(id); }
+  const old = t.engine;
+  t.sessions = t.sessions || {}; t.engineOpts = t.engineOpts || {};
+  if (!t.synced) { t.synced = {}; t.firstEngine = old; }
+  if (t.title) t.titleSet = true; // the new tool would otherwise name the thread after the handoff text
+  t.sessions[old] = t.engineSession || null;
+  t.engineOpts[old] = { model: t.model, effort: t.effort };
+  t.synced[old] = t.items.length;
+  t.engine = engine;
+  t.engineSession = t.sessions[engine] || null;
+  delete t.forkNext;
+  const o = t.engineOpts[engine] || {};
+  t.model = o.model || (settings.defaults.models || {})[engine] || '';
+  t.effort = o.effort || (settings.defaults.efforts || {})[engine] || '';
+  if (engine === 'agy' && t.mode === 'auto') t.mode = 'edits';
+  if (engine !== 'claude') t.chrome = false;
+  onEvent(t, { t: 'notice', message: T('Đã chuyển luồng này từ {0} sang {1}.', ENGINE_TITLE[old], ENGINE_TITLE[engine]) + ' '
+    + (t.engineSession ? T('{0} mở lại phiên cũ của nó trong luồng này; tin nhắn tới sẽ gửi kèm phần nó chưa thấy.', ENGINE_TITLE[engine]) : T('Tin nhắn tới sẽ gửi kèm cuộc trò chuyện từ đầu để {0} làm tiếp.', ENGINE_TITLE[engine]))
+    });
+  saveThread(t, true);
+  send('thread:meta', summary(t));
+  return { summary: summary(t) };
+}
+ipcMain.handle('thread:switchEngine', (_e, id, engine) => switchThreadEngine(id, engine));
 ipcMain.handle('stop', (_e, id) => { const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
 ipcMain.handle('shell', (_e, id, command) => { const t = threads.get(id); if (!t || !String(command || '').trim()) return false; runShell(t, String(command).trim()); return true; });
 // Sessions of this folder started outside HARU AI, newest first; inDesk names the HARU AI thread that already has one.
@@ -590,6 +660,8 @@ async function autosend(file) {
   // job.thread: continue an existing thread (tests resuming a session after a restart).
   const t = job.thread ? threads.get(job.thread) : { id: 'selftest-' + now, title: '', engine: job.engine, model: job.model || '', effort: job.effort || '', mode: job.mode || 'ask', cwd: job.cwd, createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t); saveThread(t, true);
+  // job.switchTo: switch the thread to another tool first (job.model then picks its model).
+  if (job.switchTo) { const r = switchThreadEngine(t.id, job.switchTo); if (r.error) console.error(r.error); if (job.model) t.model = job.model; if (job.effort !== undefined) t.effort = job.effort; }
   send('debug:open', t.id);
   await new Promise((r) => setTimeout(r, 800));
   const outDir = path.dirname(file);

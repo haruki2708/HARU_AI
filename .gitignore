@@ -7,3 +7,4 @@ probes/scratch/
 *.log
 dist_next/
 share/
+backup/

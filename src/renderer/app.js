@@ -268,6 +268,7 @@ function renderItem(it, i) {
       const b = el('div', 'bubble', it.text);
       if (it.files && it.files.length) b.append(fileChips(it.files, false));
       wrap.append(b);
+      if (it.handoff) wrap.append(el('div', 'handoff-note', tr('↪ đã gửi kèm {0} mục trò chuyện trước đó cho {1}', it.handoff, ENGINE_NAME[it.eng || S.current.engine] || '')));
       if (S.current.engine === 'claude' && it.uuid && !it.shell) {
         const rw = el('button', 'rewind', tr('↶ Hoàn tác file từ đây')); rw.title = tr('Đưa các file Claude đã sửa về như trước tin nhắn này (cuộc trò chuyện giữ nguyên)');
         rw.onclick = () => rewindTo(it.uuid); wrap.append(rw);
@@ -296,6 +297,7 @@ function renderItem(it, i) {
     }
     case 'err': wrap.append(el('div', 'err', '⚠ ' + it.text)); break;
     case 'notice': wrap.append(el('div', 'notice', it.text)); break;
+    case 'limit': wrap.append(limitBar(it)); break;
   }
   return wrap;
 }
@@ -480,12 +482,34 @@ function effortName(e) { return ({ low: tr('Suy nghĩ ít'), medium: tr('Suy ngh
 function modeName(m) { return ({ ask: tr('Hỏi trước khi làm'), edits: tr('Tự sửa file, hỏi lệnh'), plan: tr('Chỉ lập kế hoạch'), auto: tr('Tự động (AI tự xét an toàn)'), all: tr('Tự duyệt tất cả') })[m] || m; }
 // Antigravity's ACP server offers no auto mode; Codex's auto is its auto review.
 const MODES_FOR = { claude: ['ask', 'edits', 'plan', 'auto', 'all'], codex: ['ask', 'edits', 'plan', 'auto', 'all'], agy: ['ask', 'edits', 'plan', 'all'] };
+// Switching the thread to another tool keeps the conversation; main sends the new tool the part it missed.
+async function switchEngine(engine) {
+  const t = S.current; if (!t || t.draft || engine === t.engine) return;
+  const r = await desk.invoke('thread:switchEngine', t.id, engine);
+  if (r.error) { toast(r.error, 5000); syncComposer(); return; }
+  await openThread(t.id, true);
+  toast(tr('Đã chuyển sang {0}. Gõ tiếp như bình thường.', ENGINE_NAME[engine]), 4000);
+}
+// Claude Code says its usage is nearly or fully used up: offer the other tools right there.
+function limitBar(it) {
+  const box = el('div', 'limit-bar' + (it.status === 'rejected' ? ' hard' : ''));
+  const win = { five_hour: tr('5 giờ'), seven_day: tr('tuần'), seven_day_opus: tr('tuần (Opus)'), seven_day_sonnet: tr('tuần (Sonnet)') }[it.window] || it.window || '';
+  const when = it.resetsAt ? new Date(it.resetsAt * 1000).toLocaleString(I18n.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
+  const pct = typeof it.used === 'number' ? ' (' + Math.round(it.used * 100) + '%)' : '';
+  const msg = it.status === 'rejected' ? tr('{0} đã hết hạn mức {1}. Dùng lại lúc {2}.', ENGINE_NAME[it.engine], win, when || '?') : tr('{0} sắp hết hạn mức {1}{2}. Dùng lại lúc {3}.', ENGINE_NAME[it.engine], win, pct, when || '?');
+  box.append(el('span', 'lb-text', '⚠ ' + msg));
+  if (S.current && !S.current.draft && S.current.engine === it.engine) {
+    for (const e of ['agy', 'codex']) { if (e === it.engine) continue; const b = el('button', 'btn small', tr('Chuyển sang {0}', ENGINE_NAME[e])); b.onclick = () => switchEngine(e); box.append(b); }
+  }
+  return box;
+}
 function syncComposer(fromShared) {
   const t = S.current; if (!t) return;
   const engineSel = $('engineSel'), modelSel = $('modelSel'), effortSel = $('effortSel'), modeSel = $('modeSel');
   engineSel.value = t.engine;
-  engineSel.disabled = !t.draft;
-  engineSel.title = t.draft ? tr('Công cụ') : tr('Một luồng đã bắt đầu thì giữ công cụ (mở luồng mới để dùng công cụ khác)');
+  const runningNow = !t.draft && summaryOf() && summaryOf().state === 'running';
+  engineSel.disabled = !!runningNow;
+  engineSel.title = t.draft ? tr('Công cụ') : runningNow ? tr('Đợi lượt đang chạy xong rồi hãy đổi công cụ') : tr('Đổi công cụ cho luồng này (ví dụ khi Claude hết hạn mức): công cụ mới nhận kèm phần trò chuyện trước đó');
   const models = S.shared.models[t.engine] || [];
   modelSel.textContent = '';
   if (!models.length) { modelSel.append(new Option(tr('Đang tải danh sách model…'), t.model || '')); if (!fromShared) desk.invoke('models:refresh', t.engine); }
@@ -514,6 +538,7 @@ function syncComposer(fromShared) {
 }
 async function changeOption(key, value) {
   const t = S.current;
+  if (key === 'engine' && !t.draft) return switchEngine(value);
   t[key] = value;
   if (key === 'engine') { const d = S.settings.defaults; t.model = d.models[value] || ''; t.effort = d.efforts[value] || ''; }
   if (key === 'model') { const m = (S.shared.models[t.engine] || []).find((x) => x.id === value); if (m && m.efforts && m.efforts.length && !m.efforts.includes(t.effort)) t.effort = m.efforts.includes('medium') ? 'medium' : m.efforts[0]; }

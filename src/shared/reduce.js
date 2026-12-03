@@ -19,7 +19,7 @@
   function apply(thread, ev) {
     const items = thread.items || (thread.items = []);
     switch (ev.t) {
-      case 'user': items.push(Object.assign({ k: 'user', text: ev.text, files: ev.files || [], at: ev.at || Date.now() }, ev.uuid ? { uuid: ev.uuid } : {}, ev.shell ? { shell: true } : {}, ev.awaitId ? { awaitId: true } : {})); break;
+      case 'user': items.push(Object.assign({ k: 'user', text: ev.text, files: ev.files || [], at: ev.at || Date.now() }, ev.uuid ? { uuid: ev.uuid } : {}, ev.shell ? { shell: true } : {}, ev.handoff ? { handoff: ev.handoff } : {}, ev.awaitId ? { awaitId: true } : {})); break;
       case 'user_id': {
         // Claude echoes each message it receives with the message's id. Only messages marked when they were sent wait for
         // one (never old, imported, branch-copied or "!" messages); the echo carries the text that was sent, so a waiting
@@ -75,6 +75,7 @@
         break;
       case 'error': items.push({ k: 'err', text: ev.message }); break;
       case 'notice': items.push({ k: 'notice', text: ev.message }); break;
+      case 'limit': items.push({ k: 'limit', engine: ev.engine, status: ev.status, window: ev.window, resetsAt: ev.resetsAt, used: ev.used }); break;
     }
     return thread;
   }
