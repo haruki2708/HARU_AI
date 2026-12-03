@@ -690,7 +690,7 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     loadThreads();
-    if (app.isPackaged) {
+    if (app.isPackaged && !TEST_DATA) { // test runs must not touch the owner's shortcuts
       const lnk = path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'HARU AI.lnk');
       try { shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'update' : 'create', { target: process.execPath, appUserModelId: 'local.aidesk', description: 'Claude Code, Codex, Antigravity' }); } catch {}
       // Old "AI Desk" shortcuts (Start menu, desktop) whose program is gone after the rename: replace them with HARU AI.
