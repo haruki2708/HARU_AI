@@ -1,0 +1,39 @@
+{
+  "name": "ai-desk",
+  "productName": "AI Desk",
+  "version": "0.1.0",
+  "description": "Một cửa sổ cho Claude Code, Codex và Antigravity (dùng nội bộ)",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win dir"
+  },
+  "build": {
+    "appId": "local.aidesk",
+    "productName": "AI Desk",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png"
+    },
+    "asar": true,
+    "electronDownload": {
+      "cache": "D:/AI_DESK/.cache/electron"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "marked": "^18.4.0"
+  },
+  "author": "owner"
+}

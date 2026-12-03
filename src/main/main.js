@@ -1,0 +1,305 @@
+// AI Desk main process: window, thread storage, and the three engines (Claude Code, Codex, Antigravity).
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const Reduce = require('../shared/reduce');
+const { detect } = require('./paths');
+const { ClaudeEngine, CLAUDE_FALLBACK_MODELS } = require('./engines/claude');
+const { CodexHub, CodexEngine } = require('./engines/codex');
+const { AgyHub, AgyEngine } = require('./engines/agy');
+const { JsonlProcess } = require('./engines/proc');
+
+const IDLE_MS = 10 * 60 * 1000;
+const DATA = app.getPath('userData');
+const THREADS = path.join(DATA, 'threads');
+const PASTE = path.join(DATA, 'paste');
+const SETTINGS_FILE = path.join(DATA, 'settings.json');
+fs.mkdirSync(THREADS, { recursive: true });
+fs.mkdirSync(PASTE, { recursive: true });
+
+let win = null;
+const threads = new Map();      // id -> thread (full, with items)
+const engines = new Map();      // id -> engine adapter
+const saveTimers = new Map();
+let settings = loadSettings();
+const shared = {
+  models: settings.models || {}, accounts: {}, usage: {},
+  setModels(engine, list) { this.models[engine] = list; settings.models = this.models; saveSettings(); send('shared', publicShared()); },
+  setAccount(engine, text) { this.accounts[engine] = text; send('shared', publicShared()); },
+  setUsage(engine, text, warn) { this.usage[engine] = { text, warn: !!warn }; send('shared', publicShared()); },
+};
+const hubs = { codex: new CodexHub(settings, shared), agy: new AgyHub(settings, shared) };
+const lastActive = { codex: 0, agy: 0 };
+
+// ---------- settings and storage ----------
+function loadSettings() {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch {}
+  const found = detect();
+  s.paths = Object.assign({}, found, Object.fromEntries(Object.entries(s.paths || {}).filter(([, v]) => v && fs.existsSync(v))));
+  s.folders = s.folders || [];
+  s.defaults = Object.assign({ engine: 'claude', mode: 'ask', models: { claude: 'opus', codex: '', agy: 'gemini-4-neon-high' }, efforts: { claude: 'medium', codex: 'medium' } }, s.defaults || {});
+  return s;
+}
+function saveSettings() { try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 1)); } catch {} }
+function threadFile(id) { return path.join(THREADS, id + '.json'); }
+function loadThreads() {
+  for (const f of fs.readdirSync(THREADS)) {
+    if (!f.endsWith('.json')) continue;
+    try { const t = JSON.parse(fs.readFileSync(path.join(THREADS, f), 'utf8')); t.state = 'idle'; threads.set(t.id, t); } catch {}
+  }
+}
+function saveThread(t, now) {
+  clearTimeout(saveTimers.get(t.id));
+  const write = () => { saveTimers.delete(t.id); try { fs.writeFileSync(threadFile(t.id) + '.tmp', JSON.stringify(t)); fs.renameSync(threadFile(t.id) + '.tmp', threadFile(t.id)); } catch {} };
+  if (now) write(); else saveTimers.set(t.id, setTimeout(write, 800));
+}
+function summary(t) {
+  return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned,
+    updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
+}
+function publicShared() { return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), accounts: shared.accounts, usage: shared.usage }; }
+function send(channel, ...args) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); }
+
+// ---------- engines ----------
+function engineFor(t) {
+  let e = engines.get(t.id);
+  if (e && e.kind === t.engine) return e;
+  const emit = (ev) => onEvent(t, ev);
+  if (t.engine === 'claude') e = new ClaudeEngine(t, emit, settings, shared);
+  else if (t.engine === 'codex') e = new CodexEngine(t, emit, settings, shared, hubs.codex);
+  else e = new AgyEngine(t, emit, settings, shared, hubs.agy);
+  e.kind = t.engine;
+  engines.set(t.id, e);
+  return e;
+}
+function onEvent(t, ev) {
+  t.updatedAt = Date.now();
+  if (t.engine !== 'claude') lastActive[t.engine] = Date.now();
+  if (ev.t === 'session') { t.engineSession = ev.id; saveThread(t, true); return; }
+  if (ev.t === 'title') { if (!t.titleSet) { t.title = ev.text; send('thread:meta', summary(t)); saveThread(t); } return; }
+  if (ev.t === 'status') {
+    t.state = ev.state;
+    send('thread:meta', summary(t));
+    return;
+  }
+  if (ev.t === 'permission') { t.attention = true; notify(t, 'Đang chờ bạn cho phép: ' + ev.title); }
+  if (ev.t === 'permission_done') t.attention = (t.items || []).some((i) => i.k === 'perm' && !i.choice && i.reqId !== ev.reqId);
+  Reduce.apply(t, ev);
+  send('thread:event', t.id, ev);
+  if (onEventHook) onEventHook(t, ev);
+  if (ev.t === 'turn_done') { t.attention = false; notify(t, ev.error ? 'Dừng: ' + ev.error.slice(0, 120) : 'Xong.'); saveThread(t, true); }
+  else saveThread(t);
+  if (ev.t === 'permission' || ev.t === 'permission_done' || ev.t === 'turn_done') send('thread:meta', summary(t));
+}
+function notify(t, body) {
+  if (!win || win.isFocused()) return;
+  try { new Notification({ title: t.title || 'AI Desk', body, silent: false }).show(); } catch {}
+  win.flashFrame(true);
+}
+function sweep() {
+  const now = Date.now();
+  for (const [id, e] of engines) {
+    const t = threads.get(id);
+    if (e.kind === 'claude' && !e.busy && e.io && t && now - (t.updatedAt || 0) > IDLE_MS) e.dispose();
+  }
+  for (const k of ['codex', 'agy']) if (hubs[k].rpc && hubs[k].idle() && now - lastActive[k] > IDLE_MS) hubs[k].stop();
+}
+
+// Reads Claude Code's model list from its initialize handshake (no model call, no usage).
+function refreshClaudeModels() {
+  if (!settings.paths.claude) return Promise.resolve();
+  return new Promise((resolve) => {
+    const io = new JsonlProcess(settings.paths.claude, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd: DATA });
+    const timer = setTimeout(() => { io.kill(); resolve(); }, 20000);
+    io.on('message', (m) => {
+      const r = m.type === 'control_response' && m.response && m.response.response;
+      if (r && Array.isArray(r.models)) {
+        shared.setModels('claude', r.models.map((x) => ({ id: x.value, name: x.displayName, efforts: x.supportedEffortLevels || [] })));
+        if (r.account) shared.setAccount('claude', (r.account.subscriptionType || 'đã đăng nhập') + (r.account.email ? ' · ' + r.account.email : ''));
+        clearTimeout(timer); io.kill(); resolve();
+      }
+    });
+    io.on('exit', () => { clearTimeout(timer); resolve(); });
+    io.write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', hooks: null } });
+  });
+}
+async function refreshModels(engine) {
+  try {
+    if (engine === 'claude') return await refreshClaudeModels();
+    if (engine === 'codex') { await hubs.codex.ensure(); lastActive.codex = Date.now(); return; }
+    if (engine === 'agy') {
+      // `agy models` prints "id<TAB>name" lines.
+      const out = await new Promise((resolve) => { let s = ''; const p = spawn(settings.paths.agy, ['models'], { windowsHide: true }); p.stdout.on('data', (d) => s += d); p.on('exit', () => resolve(s)); p.on('error', () => resolve('')); });
+      const list = out.split(/\r?\n/).map((l) => l.split('\t')).filter((x) => x.length >= 2 && x[0].trim()).map(([id, name]) => ({ id: id.trim(), name: name.trim() }));
+      if (list.length) shared.setModels('agy', list);
+      await hubs.agy.ensure(); lastActive.agy = Date.now();
+    }
+  } catch (e) { shared.setAccount(engine, 'lỗi: ' + e.message); }
+}
+
+// A real terminal window running a CLI's own command (login flows stay inside the CLI; we never see credentials).
+function openTerminal(engine, kind) {
+  const p = settings.paths[engine];
+  if (!p) return false;
+  const run = /\.js$/i.test(p) ? ['node', p] : [p];
+  const args = { claude: { login: ['auth', 'login'], shell: [] }, codex: { login: ['login'], shell: [] }, agy: { login: [], shell: [] } }[engine][kind] || [];
+  const title = 'AI Desk - ' + engine;
+  spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', ...run, ...args], { detached: true, windowsHide: false, cwd: settings.defaults.cwd || process.env.USERPROFILE }).unref();
+  return true;
+}
+
+// ---------- IPC ----------
+ipcMain.handle('init', () => ({ settings: publicSettings(), threads: [...threads.values()].map(summary), shared: publicShared() }));
+function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults }; }
+ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
+ipcMain.handle('thread:create', (_e, opts) => {
+  const now = Date.now();
+  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd,
+    createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
+  threads.set(t.id, t);
+  if (!settings.folders.includes(opts.cwd)) settings.folders.unshift(opts.cwd);
+  settings.defaults = Object.assign(settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
+  settings.defaults.models[t.engine] = t.model; if (t.effort) settings.defaults.efforts[t.engine] = t.effort;
+  saveSettings(); saveThread(t, true);
+  return summary(t);
+});
+ipcMain.handle('thread:update', (_e, id, patch) => {
+  const t = threads.get(id); if (!t) return null;
+  for (const k of ['title', 'model', 'effort', 'mode', 'pinned']) if (patch[k] !== undefined) t[k] = patch[k];
+  if (patch.title !== undefined) t.titleSet = true;
+  if (patch.model !== undefined) settings.defaults.models[t.engine] = patch.model;
+  if (patch.effort !== undefined && patch.effort) settings.defaults.efforts[t.engine] = patch.effort;
+  if (patch.mode !== undefined) settings.defaults.mode = patch.mode;
+  saveSettings(); saveThread(t, true);
+  send('thread:meta', summary(t));
+  return summary(t);
+});
+ipcMain.handle('thread:delete', (_e, id) => {
+  const e = engines.get(id); if (e) { try { e.interrupt(); e.dispose(); } catch {} engines.delete(id); }
+  threads.delete(id);
+  try { fs.unlinkSync(threadFile(id)); } catch {}
+  return true;
+});
+ipcMain.handle('send', (_e, id, msg) => {
+  const t = threads.get(id); if (!t) return false;
+  const text = String(msg.text || '').trim(); const files = (msg.files || []).filter((f) => fs.existsSync(f));
+  if (!text && !files.length) return false;
+  if (!t.title) { t.title = text.split('\n')[0].slice(0, 70) || 'Luồng mới'; send('thread:meta', summary(t)); }
+  onEvent(t, { t: 'user', text, files, at: Date.now() });
+  Promise.resolve().then(() => engineFor(t).send({ text, files })).catch((err) => onEvent(t, { t: 'error', message: String(err && err.message || err) }));
+  return true;
+});
+ipcMain.handle('stop', (_e, id) => { const e = engines.get(id); if (e) e.interrupt(); return true; });
+ipcMain.handle('answer', (_e, id, reqId, optionId) => { const e = engines.get(id); if (e) e.answer(reqId, optionId); return true; });
+ipcMain.handle('folder:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: 'Chọn thư mục dự án' });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = r.filePaths[0];
+  if (!settings.folders.includes(dir)) { settings.folders.unshift(dir); saveSettings(); }
+  return dir;
+});
+ipcMain.handle('folder:remove', (_e, dir) => { settings.folders = settings.folders.filter((f) => f !== dir); saveSettings(); return settings.folders; });
+ipcMain.handle('files:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], title: 'Đính kèm tệp' });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('paste:image', (_e, base64, ext) => {
+  const file = path.join(PASTE, 'anh_dan_' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + (ext || 'png'));
+  fs.writeFileSync(file, Buffer.from(base64, 'base64'));
+  return file;
+});
+ipcMain.handle('open', (_e, target) => {
+  if (/^https?:\/\//i.test(target)) return shell.openExternal(target);
+  let p = target.replace(/^file:\/\/\/?/i, '');
+  try { p = decodeURIComponent(p); } catch {}
+  if (fs.existsSync(p)) return fs.statSync(p).isDirectory() ? shell.openPath(p) : shell.showItemInFolder(p);
+  return false;
+});
+ipcMain.handle('models:refresh', (_e, engine) => refreshModels(engine));
+ipcMain.handle('terminal', (_e, engine, kind) => openTerminal(engine, kind));
+ipcMain.handle('settings:paths', (_e, paths) => {
+  for (const k of ['claude', 'codex', 'agy']) if (paths[k] !== undefined) settings.paths[k] = paths[k];
+  saveSettings(); hubs.codex.stop(); hubs.agy.stop();
+  return publicSettings();
+});
+ipcMain.handle('settings:detect', () => { settings.paths = detect(); saveSettings(); return publicSettings(); });
+
+// ---------- window ----------
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1400, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#1d1d1b', title: 'AI Desk', autoHideMenuBar: true,
+    icon: nativeImage.createFromPath(path.join(__dirname, '..', 'renderer', 'icon.png')),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+  });
+  win.removeMenu();
+  const openArg = process.argv.find((x) => x.startsWith('--open='));
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), openArg ? { query: { open: openArg.slice(7) } } : undefined);
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('focus', () => win.flashFrame(false));
+  // Developer shortcut: F12 opens the inspector.
+  win.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools(); });
+  const shot = process.argv.find((a) => a.startsWith('--shot='));
+  if (shot) win.webContents.once('did-finish-load', () => setTimeout(async () => {
+    const img = await win.webContents.capturePage(); fs.writeFileSync(shot.slice(7), img.toPNG()); app.quit();
+  }, Number((process.argv.find((a) => a.startsWith('--shot-delay=')) || '=2500').split('=')[1])));
+}
+
+// Self-test (developer only): --autosend=<json file> {engine, model, effort, mode, cwd, text} creates a thread, sends the
+// text, screenshots the first permission prompt (then allows it) and the finished turn, then quits.
+async function autosend(file) {
+  const job = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const now = Date.now();
+  // job.thread: continue an existing thread (tests resuming a session after a restart).
+  const t = job.thread ? threads.get(job.thread) : { id: 'selftest-' + now, title: '', engine: job.engine, model: job.model || '', effort: job.effort || '', mode: job.mode || 'ask', cwd: job.cwd, createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
+  threads.set(t.id, t); saveThread(t, true);
+  send('debug:open', t.id);
+  await new Promise((r) => setTimeout(r, 800));
+  const outDir = path.dirname(file);
+  const shoot = async (name) => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 900));
+      try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(outDir, name), img.toPNG()); return; } catch {}
+    }
+  };
+  let shotPerm = false;
+  const orig = onEventHook;
+  onEventHook = async (th, ev) => {
+    if (th.id !== t.id) return;
+    if (ev.t === 'permission') {
+      if (!shotPerm) { shotPerm = true; await shoot('selftest_perm.png'); }
+      const o = ev.options.find((x) => x.kind === 'allow' || x.kind === 'allow_once') || ev.options[0];
+      setTimeout(() => engines.get(t.id).answer(ev.reqId, o.id), 300);
+    }
+    if (ev.t === 'turn_done') { await shoot('selftest_done.png'); onEventHook = orig; setTimeout(() => app.quit(), 500); }
+  };
+  if (!t.title) t.title = job.text.split('\n')[0].slice(0, 70);
+  onEvent(t, { t: 'user', text: job.text, files: job.files || [], at: Date.now() });
+  engineFor(t).send({ text: job.text, files: job.files || [] });
+  // job.stopAfter: press Stop after this many ms (tests interrupting a running turn).
+  if (job.stopAfter) setTimeout(() => engines.get(t.id).interrupt(), job.stopAfter);
+}
+let onEventHook = null;
+
+app.setAppUserModelId('local.aidesk');
+if (!app.requestSingleInstanceLock() && !process.argv.some((a) => a.startsWith('--shot='))) app.quit();
+else {
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.whenReady().then(() => {
+    loadThreads();
+    createWindow();
+    setInterval(sweep, 60 * 1000);
+    setTimeout(refreshClaudeModels, 2500); // model list and account from the CLI's handshake: no model call, no usage
+    const auto = process.argv.find((x) => x.startsWith('--autosend='));
+    if (auto) win.webContents.once('did-finish-load', () => setTimeout(() => autosend(auto.slice(11)), 1500));
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => {
+    for (const t of threads.values()) saveThread(t, true);
+    for (const e of engines.values()) { try { e.dispose(); } catch {} }
+    hubs.codex.stop(); hubs.agy.stop();
+  });
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>AI Desk</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="side-top">
+      <button id="newThread" class="side-btn"><span class="ico">＋</span> Luồng mới</button>
+      <div class="search"><span class="ico">⌕</span><input id="search" placeholder="Tìm luồng…"></div>
+    </div>
+    <div id="threadList"></div>
+    <div class="side-bottom">
+      <button id="addFolder" class="side-btn"><span class="ico">▣</span> Thêm thư mục dự án</button>
+      <button id="openSettings" class="side-btn"><span class="ico">⚙</span> Tài khoản và cài đặt</button>
+    </div>
+  </aside>
+  <div id="resizer"></div>
+  <main id="main">
+    <header id="head">
+      <input id="title" placeholder="Luồng mới" spellcheck="false">
+      <span id="engineBadge" class="badge"></span>
+      <button id="cwdBtn" class="link" title="Thư mục làm việc"></button>
+      <span class="grow"></span>
+      <button id="pinBtn" class="icon-btn" title="Ghim">📌</button>
+      <button id="deleteBtn" class="icon-btn" title="Xoá luồng">🗑</button>
+    </header>
+    <div id="scroller"><div id="msgs"></div><div id="welcome" class="hidden"></div></div>
+    <div id="composerWrap">
+      <div id="usageBar" class="hidden"></div>
+      <div id="composer">
+        <div id="chips"></div>
+        <textarea id="input" rows="1" placeholder="Hỏi hoặc giao việc…  (Enter gửi · Shift+Enter xuống dòng · kéo thả hoặc dán ảnh/tệp vào đây)"></textarea>
+        <div class="bar">
+          <button id="attachBtn" class="icon-btn" title="Đính kèm tệp">＋</button>
+          <select id="engineSel" title="Công cụ">
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex</option>
+            <option value="agy">Antigravity</option>
+          </select>
+          <select id="modelSel" title="Model"></select>
+          <select id="effortSel" title="Mức suy nghĩ"></select>
+          <select id="modeSel" title="Quyền">
+            <option value="ask">Hỏi trước khi làm</option>
+            <option value="edits">Tự sửa file, hỏi lệnh</option>
+            <option value="plan">Chỉ lập kế hoạch</option>
+            <option value="all">Tự duyệt tất cả</option>
+          </select>
+          <span class="grow"></span>
+          <span id="runState"></span>
+          <button id="sendBtn" class="send" title="Gửi (Enter)">➤</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="drop" class="hidden"><div>Thả tệp vào đây để đính kèm</div></div>
+<div id="settings" class="modal hidden">
+  <div class="sheet">
+    <div class="sheet-head"><h2>Tài khoản và cài đặt</h2><button id="closeSettings" class="icon-btn">✕</button></div>
+    <div id="settingsBody"></div>
+  </div>
+</div>
+<div id="toast" class="hidden"></div>
+<script src="vendor/marked.umd.js"></script>
+<script src="../shared/reduce.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

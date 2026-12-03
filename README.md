@@ -1,0 +1,40 @@
+# AI Desk
+
+Một cửa sổ cho ba công cụ lập trình bằng AI trên máy này: **Claude Code**, **Codex** và **Antigravity**. Dùng nội bộ.
+
+Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn hình).
+
+## Dùng
+
+- **Luồng mới** (Ctrl+N): chọn thư mục làm việc, công cụ, model, mức suy nghĩ, chế độ quyền rồi gõ việc. Enter gửi, Shift+Enter xuống dòng.
+- **Đính kèm**: kéo thả tệp hoặc ảnh vào cửa sổ, dán ảnh (Ctrl+V), hoặc bấm ＋. Ảnh được gửi cho model xem; tệp khác được báo bằng đường dẫn.
+- **Đang chạy**: nút ■ (hoặc Esc) để dừng. Gõ thêm rồi gửi khi máy đang làm: Claude và Codex nhận ngay, Antigravity xếp hàng tới khi lượt xong.
+- **Xin phép**: ở chế độ "Hỏi trước khi làm", mỗi lệnh hoặc lần sửa file hiện một ô với nút Cho phép / Cho phép trong cả phiên / Từ chối. "Tự duyệt tất cả" thì không hỏi.
+- **Mở lại luồng cũ**: bấm luồng ở cột trái rồi hỏi tiếp, công cụ nhớ cuộc trò chuyện (dùng phiên của chính công cụ).
+- Một luồng giữ một công cụ. Đổi được model, mức suy nghĩ, chế độ quyền giữa chừng.
+- Thanh trên ô nhập hiện mức đã dùng của Claude và Codex khi công cụ báo.
+- Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo.
+
+## Tài khoản
+
+Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài khoản và cài đặt → Đăng nhập…** mở cửa sổ đăng nhập riêng của công cụ (`claude auth login`, `codex login`, `agy`), bạn tự đăng nhập ở đó. AI Desk không đọc, không lưu mật khẩu hay token.
+
+## Không có (so với app Claude)
+
+Artifacts, kết nối Gmail/Drive… của claude.ai, việc hẹn giờ trên đám mây, chia đôi màn hình. MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
+
+## Cách chạy bên trong
+
+- Claude Code: `claude -p` với luồng JSON vào/ra (`--input-format stream-json --output-format stream-json`), câu xin phép qua `--permission-prompt-tool stdio`. Mỗi luồng một tiến trình, tự tắt sau 10 phút rảnh, mở lại bằng `--resume`.
+- Codex: `codex app-server` (JSON-RPC, giao thức của app Codex), một tiến trình chung cho mọi luồng Codex.
+- Antigravity: `agy acp` (Agent Client Protocol), một tiến trình chung.
+- Mã: `src/main/engines/*.js` (ba bộ điều khiển), `src/main/main.js` (cửa sổ, lưu luồng), `src/renderer/` (giao diện), `src/shared/reduce.js` (gom sự kiện thành nội dung luồng).
+- Dữ liệu luồng: `%APPDATA%\AI Desk\threads\*.json`.
+
+## Phát triển
+
+- Chạy thử từ mã: `npx electron .`
+- Đóng gói lại: `dong_goi.cmd`
+- Thử một bộ điều khiển không cần cửa sổ: `node tests/engine_smoke.js <claude|codex|agy> <model> <effort> "<việc>"`
+- Tự thử trong app (cho người phát triển): `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
+- `probes/`: bản ghi dò giao thức (`codex_schema`, `codex_ts` sinh từ `codex app-server generate-*`).

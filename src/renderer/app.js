@@ -1,0 +1,453 @@
+// AI Desk window: thread list, chat view, composer. Talks to the main process only through window.desk.
+const $ = (id) => document.getElementById(id);
+const ENGINE_NAME = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+const S = { settings: null, shared: { models: {}, accounts: {}, usage: {} }, threads: new Map(), current: null, files: [], filter: '',
+  collapsed: new Set(JSON.parse(localStorage.getItem('collapsed') || '[]')), dirty: new Set(), full: false, frame: 0, els: [] };
+
+// ---------- helpers ----------
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function base(p) { return String(p || '').split(/[\\/]/).filter(Boolean).pop() || p; }
+function fileUrl(p) { return 'file:///' + encodeURI(String(p).replace(/\\/g, '/')).replace(/#/g, '%23'); }
+function isImage(p) { return /\.(png|jpe?g|gif|webp)$/i.test(p); }
+function ago(t) {
+  const s = (Date.now() - (t || 0)) / 1000;
+  if (s < 60) return 'vừa xong'; if (s < 3600) return Math.floor(s / 60) + ' phút'; if (s < 86400) return Math.floor(s / 3600) + ' giờ'; return Math.floor(s / 86400) + ' ngày';
+}
+function secs(ms) { const s = Math.round(ms / 1000); return s < 60 ? s + ' giây' : Math.floor(s / 60) + ' phút ' + (s % 60) + ' giây'; }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), 2600); }
+marked.use({ gfm: true, breaks: true, renderer: { html(token) { return esc(token.text || token.raw || ''); } } });
+function md(text) { try { return marked.parse(text || ''); } catch { return esc(text || ''); } }
+function modelName(engine, id) { const m = (S.shared.models[engine] || []).find((x) => x.id === id); return m ? m.name : (id || 'mặc định'); }
+
+// ---------- sidebar ----------
+function groups() {
+  const list = [...S.threads.values()].filter((t) => !S.filter || (t.title || '').toLowerCase().includes(S.filter));
+  list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const out = [];
+  const pinned = list.filter((t) => t.pinned);
+  if (pinned.length) out.push({ key: '__pinned', name: 'Đã ghim', threads: pinned });
+  const folders = [...S.settings.folders];
+  for (const t of list) if (t.cwd && !folders.includes(t.cwd)) folders.push(t.cwd);
+  for (const f of folders) out.push({ key: f, name: base(f), path: f, threads: list.filter((t) => !t.pinned && t.cwd === f) });
+  return out;
+}
+function renderSidebar() {
+  const box = $('threadList'); box.textContent = '';
+  for (const g of groups()) {
+    const head = el('div', 'group-head');
+    const arrow = el('span', '', S.collapsed.has(g.key) ? '▸' : '▾');
+    const name = el('span', 'name', g.name); if (g.path) name.title = g.path;
+    head.append(arrow, name);
+    if (g.path) {
+      const add = el('button', '', '＋'); add.title = 'Luồng mới trong thư mục này';
+      add.onclick = (e) => { e.stopPropagation(); newDraft(g.path); };
+      const rm = el('button', '', '✕'); rm.title = 'Bỏ thư mục khỏi danh sách (không xoá gì trên ổ đĩa)';
+      rm.onclick = async (e) => { e.stopPropagation(); S.settings.folders = await desk.invoke('folder:remove', g.path); renderSidebar(); };
+      head.append(add, rm);
+    }
+    head.onclick = () => { S.collapsed.has(g.key) ? S.collapsed.delete(g.key) : S.collapsed.add(g.key); localStorage.setItem('collapsed', JSON.stringify([...S.collapsed])); renderSidebar(); };
+    box.append(head);
+    if (S.collapsed.has(g.key)) continue;
+    for (const t of g.threads) box.append(threadRow(t));
+    if (!g.threads.length && g.path) { const e = el('div', 'thread'); e.append(el('div', 't2', 'Chưa có luồng nào')); e.onclick = () => newDraft(g.path); box.append(e); }
+  }
+}
+function threadRow(t) {
+  const row = el('div', 'thread' + (S.current && S.current.id === t.id ? ' active' : ''));
+  const l1 = el('div', 't1');
+  if (t.attention) l1.append(el('span', 'dot att')); else if (t.state === 'running') l1.append(el('span', 'dot run'));
+  l1.append(el('span', 'tt', t.title || 'Luồng mới'), el('span', 'eng', { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }[t.engine]));
+  const l2 = el('div', 't2', (t.attention ? 'Chờ bạn cho phép · ' : t.state === 'running' ? 'Đang làm · ' : '') + modelName(t.engine, t.model) + ' · ' + ago(t.updatedAt));
+  row.append(l1, l2);
+  row.onclick = () => openThread(t.id);
+  return row;
+}
+let sideTimer = 0;
+function sidebarSoon() { clearTimeout(sideTimer); sideTimer = setTimeout(renderSidebar, 120); }
+
+// ---------- threads ----------
+async function openThread(id) {
+  const t = await desk.invoke('thread:get', id);
+  if (!t) return;
+  S.current = t;
+  renderThread(); syncComposer(); renderSidebar();
+  $('input').focus();
+}
+function newDraft(cwd) {
+  const d = S.settings.defaults;
+  const engine = d.engine || 'claude';
+  S.current = { draft: true, engine, model: d.models[engine] || '', effort: d.efforts[engine] || '', mode: d.mode || 'ask', cwd: cwd || d.cwd || S.settings.folders[0] || '', items: [] };
+  renderThread(); syncComposer(); renderSidebar();
+  $('input').focus();
+}
+function summaryOf() { return S.current && !S.current.draft ? S.threads.get(S.current.id) : null; }
+function renderHead() {
+  const t = S.current;
+  $('title').value = t.draft ? '' : (t.title || '');
+  $('title').disabled = !!t.draft;
+  $('engineBadge').textContent = ENGINE_NAME[t.engine] + ' · ' + modelName(t.engine, t.model);
+  $('cwdBtn').textContent = t.cwd ? '📁 ' + t.cwd : '📁 Chọn thư mục làm việc';
+  $('cwdBtn').title = t.draft ? 'Đổi thư mục làm việc' : 'Mở thư mục trong Explorer';
+  $('pinBtn').classList.toggle('hidden', !!t.draft); $('deleteBtn').classList.toggle('hidden', !!t.draft);
+  $('pinBtn').classList.toggle('on', !!t.pinned);
+}
+function renderThread() {
+  const t = S.current;
+  renderHead();
+  const box = $('msgs'); box.textContent = '';
+  S.els = [];
+  const welcome = $('welcome');
+  if (t.draft) {
+    welcome.classList.remove('hidden'); box.classList.add('hidden');
+    welcome.textContent = '';
+    welcome.append(el('h1', '', 'Hôm nay làm gì?'), el('div', '', 'Chọn thư mục làm việc, công cụ và model ở ô dưới rồi gõ việc cần làm.'));
+    const fl = el('div', 'folders');
+    for (const f of S.settings.folders.slice(0, 8)) { const b = el('button', f === t.cwd ? 'on' : '', '📁 ' + base(f)); b.title = f; b.onclick = () => { t.cwd = f; renderThread(); }; fl.append(b); }
+    const other = el('button', '', '＋ Thư mục khác…'); other.onclick = pickDraftFolder; fl.append(other);
+    welcome.append(fl);
+  } else {
+    welcome.classList.add('hidden'); box.classList.remove('hidden');
+    t.items.forEach((it, i) => { const e = renderItem(it, i); S.els[i] = e; box.append(e); });
+    box.append(workingEl());
+  }
+  updateRunState();
+  scrollBottom(true);
+}
+async function pickDraftFolder() { const d = await desk.invoke('folder:pick'); if (d) { S.current.cwd = d; if (!S.settings.folders.includes(d)) S.settings.folders.unshift(d); renderThread(); renderSidebar(); } }
+
+// ---------- items ----------
+function renderItem(it, i) {
+  const wrap = el('div', 'it');
+  wrap.dataset.i = i;
+  switch (it.k) {
+    case 'user': {
+      wrap.classList.add('user');
+      const b = el('div', 'bubble', it.text);
+      if (it.files && it.files.length) b.append(fileChips(it.files, false));
+      wrap.append(b); break;
+    }
+    case 'text': { const d = el('div', 'text'); d.innerHTML = md(it.text); addCopy(d); wrap.append(d); break; }
+    case 'think': {
+      const d = el('details', 'card think'); const s = el('summary');
+      s.append(el('span', 'st', '💭'), el('span', 'tl', 'Suy nghĩ')); d.append(s, el('div', 'card-body', it.text)); wrap.append(d); break;
+    }
+    case 'tool': wrap.append(toolCard(it)); break;
+    case 'perm': wrap.append(permCard(it)); break;
+    case 'plan': {
+      const d = el('div', 'plan');
+      for (const e of it.entries || []) { const r = el('div', 'pi ' + (e.status || '')); r.append(el('span', 'b', e.status === 'completed' ? '✓' : e.status === 'in_progress' ? '◐' : '○'), el('span', '', e.text)); d.append(r); }
+      wrap.append(d); break;
+    }
+    case 'turn': {
+      const d = el('div', 'turn' + (it.error ? ' err' : ''));
+      d.textContent = (it.error ? '⚠ ' + it.error : '✓ Xong') + (it.ms ? ' · ' + secs(it.ms) : '') + (it.usage ? ' · ' + it.usage : '');
+      wrap.append(d); break;
+    }
+    case 'err': wrap.append(el('div', 'err', '⚠ ' + it.text)); break;
+    case 'notice': wrap.append(el('div', 'notice', it.text)); break;
+  }
+  return wrap;
+}
+const TOOL_ICON = { cmd: '❯', edit: '✎', read: '📄', search: '🔍', web: '🌐', agent: '🤖', todo: '☑', other: '⚙' };
+function toolCard(it) {
+  const d = el('details', 'card');
+  const s = el('summary');
+  const st = el('span', 'st ' + it.status, it.status === 'running' ? '●' : it.status === 'error' ? '✕' : '✓');
+  s.append(st, el('span', '', TOOL_ICON[it.kind] || '⚙'), el('span', 'tl', it.title || it.kind));
+  d.append(s);
+  const body = el('div', 'card-body');
+  if (it.detail && it.kind !== 'edit') body.append(el('pre', '', it.detail));
+  if (it.diff) body.append(diffView(it.diff));
+  if (it.output) body.append(el('pre', '', it.output));
+  if (!body.childNodes.length) body.append(el('div', 'hint', it.status === 'running' ? 'Đang chạy…' : 'Không có nội dung.'));
+  d.append(body);
+  return d;
+}
+function diffView(list) {
+  const box = el('div', 'diff');
+  for (const f of list) {
+    box.append(el('div', 'fn', (f.kind === 'add' ? 'Tạo ' : f.kind === 'delete' ? 'Xoá ' : '') + (f.path || '')));
+    const lines = [];
+    if (f.unified !== undefined) for (const l of String(f.unified).split('\n')) lines.push([l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '', l]);
+    else {
+      if (f.old) for (const l of String(f.old).split('\n')) lines.push(['del', '- ' + l]);
+      if (f.new !== undefined) for (const l of String(f.new).split('\n')) lines.push(['add', '+ ' + l]);
+    }
+    for (const [c, l] of lines.slice(0, 600)) box.append(el('div', 'ln ' + c, l || ' '));
+    if (lines.length > 600) box.append(el('div', 'ln hunk', '… còn ' + (lines.length - 600) + ' dòng'));
+  }
+  return box;
+}
+function permCard(it) {
+  if (it.choice) {
+    const opt = (it.options || []).find((o) => o.id === it.choice);
+    const label = it.choice === 'expired' ? 'Hết hạn (lượt đã kết thúc)' : (opt ? opt.label : it.choice);
+    return el('div', 'perm done', '🔐 ' + it.title + ' — ' + label);
+  }
+  const d = el('div', 'perm');
+  d.append(el('div', 'ph', '🔐 ' + it.title));
+  if (it.detail) d.append(el('pre', '', it.detail));
+  const btns = el('div', 'btns');
+  for (const o of it.options || []) {
+    const b = el('button', /allow/.test(o.kind) && !/always/.test(o.kind) ? 'allow' : '', o.label);
+    b.onclick = () => { btns.querySelectorAll('button').forEach((x) => { x.disabled = true; }); desk.invoke('answer', S.current.id, it.reqId, o.id); };
+    btns.append(b);
+  }
+  d.append(btns);
+  return d;
+}
+function addCopy(container) {
+  for (const pre of container.querySelectorAll('pre')) {
+    const code = pre.innerText;
+    const b = el('button', 'copy', 'Chép');
+    b.onclick = () => { navigator.clipboard.writeText(code); b.textContent = 'Đã chép'; setTimeout(() => { b.textContent = 'Chép'; }, 1200); };
+    pre.append(b);
+  }
+}
+function fileChips(files, removable) {
+  const box = el('div', 'files');
+  files.forEach((f, i) => {
+    const c = el('span', 'file-chip'); c.title = f;
+    if (isImage(f)) { const img = el('img'); img.src = fileUrl(f); c.append(img); }
+    c.append(el('span', '', base(f)));
+    if (removable) { const x = el('button', '', '✕'); x.onclick = () => { S.files.splice(i, 1); renderChips(); }; c.append(x); }
+    else c.onclick = () => desk.invoke('open', f);
+    box.append(c);
+  });
+  return box;
+}
+function workingEl() {
+  const w = el('div', 'working hidden'); w.id = 'working';
+  w.append(el('span', 'spin'), el('span', '', 'Đang làm…'));
+  return w;
+}
+
+// ---------- live events ----------
+desk.on('thread:event', (id, ev) => {
+  const t = S.current;
+  if (!t || t.draft || t.id !== id) return;
+  const before = t.items.length;
+  Reduce.apply(t, ev);
+  if (ev.t === 'turn_done') S.full = true;
+  for (let i = before; i < t.items.length; i++) S.dirty.add(i);
+  const key = ev.id !== undefined ? ['id', ev.id] : ev.reqId !== undefined ? ['reqId', ev.reqId] : null;
+  if (key) for (let i = t.items.length - 1; i >= 0; i--) if (t.items[i][key[0]] === key[1]) { S.dirty.add(i); break; }
+  if (ev.t === 'plan') S.dirty.add(t.items.length - 1);
+  if (!S.frame) S.frame = requestAnimationFrame(flush);
+});
+function flush() {
+  S.frame = 0;
+  const t = S.current; if (!t || t.draft) return;
+  const near = isNearBottom();
+  if (S.full) { S.full = false; S.dirty.clear(); const top = $('scroller').scrollTop; renderThread(); if (!near) $('scroller').scrollTop = top; return; }
+  const box = $('msgs'); const working = $('working');
+  for (const i of [...S.dirty].sort((a, b) => a - b)) {
+    const it = t.items[i]; if (!it) continue;
+    const old = S.els[i];
+    const fresh = renderItem(it, i);
+    if (old && old.firstChild && old.firstChild.tagName === 'DETAILS' && old.firstChild.open && fresh.firstChild.tagName === 'DETAILS') fresh.firstChild.open = true;
+    if (old) old.replaceWith(fresh); else box.insertBefore(fresh, working);
+    S.els[i] = fresh;
+  }
+  S.dirty.clear();
+  if (near) scrollBottom(true);
+}
+desk.on('thread:meta', (sum) => {
+  S.threads.set(sum.id, sum);
+  if (S.current && !S.current.draft && S.current.id === sum.id) {
+    Object.assign(S.current, { title: sum.title, model: sum.model, effort: sum.effort, mode: sum.mode, pinned: sum.pinned });
+    renderHead(); updateRunState();
+  }
+  sidebarSoon();
+});
+desk.on('debug:open', (id) => { desk.invoke('init').then((r) => { for (const t of r.threads) S.threads.set(t.id, t); openThread(id); }); });
+desk.on('shared', (sh) => { S.shared = sh; if (S.current) syncComposer(true); renderUsage(); if (!$('settings').classList.contains('hidden')) renderSettings(); sidebarSoon(); });
+function isNearBottom() { const s = $('scroller'); return s.scrollHeight - s.scrollTop - s.clientHeight < 160; }
+function scrollBottom(force) { const s = $('scroller'); if (force || isNearBottom()) s.scrollTop = s.scrollHeight; }
+let runTimer = 0;
+function updateRunState() {
+  const sum = summaryOf();
+  const running = !!(sum && sum.state === 'running');
+  const w = $('working'); if (w) w.classList.toggle('hidden', !running);
+  const btn = $('sendBtn');
+  const hasText = $('input').value.trim() || S.files.length;
+  btn.classList.toggle('stop', running && !hasText);
+  btn.textContent = running && !hasText ? '■' : '➤';
+  btn.title = running && !hasText ? 'Dừng (Esc)' : running ? 'Gửi thêm (máy đang làm)' : 'Gửi (Enter)';
+  clearInterval(runTimer);
+  if (running) {
+    const start = (S.current.items.filter((i) => i.k === 'user').pop() || {}).at || Date.now();
+    const tick = () => { $('runState').textContent = 'Đang làm · ' + secs(Date.now() - start); };
+    tick(); runTimer = setInterval(tick, 1000);
+  } else $('runState').textContent = '';
+}
+
+// ---------- composer ----------
+const EFF = { low: 'Suy nghĩ ít', medium: 'Suy nghĩ vừa', high: 'Suy nghĩ kỹ', xhigh: 'Suy nghĩ rất kỹ', max: 'Suy nghĩ tối đa' };
+function syncComposer(fromShared) {
+  const t = S.current; if (!t) return;
+  const engineSel = $('engineSel'), modelSel = $('modelSel'), effortSel = $('effortSel'), modeSel = $('modeSel');
+  engineSel.value = t.engine;
+  engineSel.disabled = !t.draft;
+  engineSel.title = t.draft ? 'Công cụ' : 'Một luồng đã bắt đầu thì giữ công cụ (mở luồng mới để dùng công cụ khác)';
+  const models = S.shared.models[t.engine] || [];
+  modelSel.textContent = '';
+  if (!models.length) { modelSel.append(new Option('Đang tải danh sách model…', t.model || '')); if (!fromShared) desk.invoke('models:refresh', t.engine); }
+  for (const m of models) modelSel.append(new Option(m.name, m.id));
+  if (t.model && models.length && !models.find((m) => m.id === t.model)) modelSel.append(new Option(t.model, t.model));
+  if (!t.model && models.length) t.model = (models.find((m) => m.isDefault) || models[0]).id;
+  modelSel.value = t.model || '';
+  const m = models.find((x) => x.id === t.model);
+  const efforts = (m && m.efforts && m.efforts.length) ? m.efforts : (t.engine === 'agy' ? [] : ['low', 'medium', 'high', 'xhigh', 'max']);
+  effortSel.textContent = '';
+  effortSel.classList.toggle('hidden', !efforts.length);
+  for (const e of efforts) effortSel.append(new Option(EFF[e] || e, e));
+  if (efforts.length && !efforts.includes(t.effort)) t.effort = efforts.includes('medium') ? 'medium' : efforts[0];
+  effortSel.value = t.effort || '';
+  modeSel.value = t.mode || 'ask';
+  renderHead(); renderUsage();
+}
+async function changeOption(key, value) {
+  const t = S.current;
+  t[key] = value;
+  if (key === 'engine') { const d = S.settings.defaults; t.model = d.models[value] || ''; t.effort = d.efforts[value] || ''; }
+  if (key === 'model') { const m = (S.shared.models[t.engine] || []).find((x) => x.id === value); if (m && m.efforts && m.efforts.length && !m.efforts.includes(t.effort)) t.effort = m.efforts.includes('medium') ? 'medium' : m.efforts[0]; }
+  if (!t.draft) await desk.invoke('thread:update', t.id, { model: t.model, effort: t.effort, mode: t.mode });
+  syncComposer();
+}
+function renderChips() { const c = $('chips'); c.textContent = ''; if (S.files.length) c.append(fileChips(S.files, true)); updateRunState(); }
+function addFiles(paths) { for (const p of paths) if (p && !S.files.includes(p)) S.files.push(p); renderChips(); $('input').focus(); }
+function autosize() { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(i.scrollHeight, 320) + 'px'; }
+async function send() {
+  const t = S.current; if (!t) return;
+  const text = $('input').value.trim();
+  const sum = summaryOf();
+  if (!text && !S.files.length) { if (sum && sum.state === 'running') desk.invoke('stop', t.id); return; }
+  if (t.draft) {
+    if (!t.cwd) { toast('Chọn thư mục làm việc trước.'); return pickDraftFolder(); }
+    const created = await desk.invoke('thread:create', { engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd });
+    S.threads.set(created.id, created);
+    S.settings.defaults = Object.assign(S.settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
+    S.settings.defaults.models[t.engine] = t.model; if (t.effort) S.settings.defaults.efforts[t.engine] = t.effort;
+    if (!S.settings.folders.includes(t.cwd)) S.settings.folders.unshift(t.cwd);
+    S.current = await desk.invoke('thread:get', created.id);
+    renderThread(); syncComposer(); renderSidebar();
+  }
+  const files = S.files.slice();
+  $('input').value = ''; S.files = []; renderChips(); autosize();
+  await desk.invoke('send', S.current.id, { text, files });
+}
+
+// ---------- settings ----------
+function renderSettings() {
+  const body = $('settingsBody'); body.textContent = '';
+  const p = S.settings.paths;
+  for (const e of ['claude', 'codex', 'agy']) {
+    const box = el('div', 'acct');
+    const row = el('div', 'row');
+    row.append(el('h3', '', ENGINE_NAME[e]));
+    const login = el('button', 'btn primary', 'Đăng nhập…'); login.title = 'Mở cửa sổ đăng nhập riêng của ' + ENGINE_NAME[e] + '. Bạn tự đăng nhập ở đó; AI Desk không thấy mật khẩu.';
+    login.onclick = () => desk.invoke('terminal', e, 'login').then((ok) => toast(ok ? 'Đã mở cửa sổ đăng nhập. Xong thì bấm Kiểm tra.' : 'Chưa tìm thấy ' + ENGINE_NAME[e]));
+    const term = el('button', 'btn', 'Mở terminal'); term.title = 'Mở ' + ENGINE_NAME[e] + ' trong terminal (cho việc AI Desk chưa làm được)';
+    term.onclick = () => desk.invoke('terminal', e, 'shell');
+    const check = el('button', 'btn', 'Kiểm tra'); check.onclick = () => { toast('Đang kiểm tra ' + ENGINE_NAME[e] + '…'); desk.invoke('models:refresh', e); };
+    row.append(login, term, check);
+    box.append(row);
+    const n = (S.shared.models[e] || []).length;
+    box.append(el('div', 'st', (S.shared.accounts[e] ? 'Tài khoản: ' + S.shared.accounts[e] : 'Chưa kiểm tra tài khoản (bấm Kiểm tra)') + ' · ' + n + ' model' + (S.shared.usage[e] ? ' · ' + S.shared.usage[e].text : '')));
+    const inp = el('input'); inp.value = p[e] || ''; inp.placeholder = 'Đường dẫn tới ' + (e === 'codex' ? 'codex.js hoặc codex.exe' : e + '.exe');
+    inp.onchange = async () => { S.settings = await desk.invoke('settings:paths', { [e]: inp.value.trim() }); toast('Đã lưu đường dẫn.'); };
+    box.append(inp);
+    body.append(box);
+  }
+  const det = el('button', 'btn', 'Dò lại đường dẫn tự động'); det.onclick = async () => { S.settings = await desk.invoke('settings:detect'); renderSettings(); };
+  body.append(det);
+  const hint = el('p', 'hint');
+  hint.append('Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó trên máy này. AI Desk chỉ điều khiển công cụ, không đọc và không lưu mật khẩu hay token.', el('br'),
+    'Thiết lập MCP, plugin, skill, CLAUDE.md… của từng công cụ vẫn có hiệu lực như khi dùng trong terminal. Phím F12 mở bảng gỡ lỗi.');
+  body.append(hint);
+}
+function renderUsage() {
+  const bar = $('usageBar'); bar.textContent = '';
+  const u = S.shared.usage || {};
+  const keys = Object.keys(u).filter((k) => !S.current || k === S.current.engine);
+  for (const k of keys) bar.append(el('span', u[k].warn ? 'warn' : '', u[k].text));
+  bar.classList.toggle('hidden', !keys.length);
+}
+
+// ---------- wiring ----------
+function wire() {
+  $('newThread').onclick = () => newDraft();
+  $('addFolder').onclick = async () => { const d = await desk.invoke('folder:pick'); if (d) { if (!S.settings.folders.includes(d)) S.settings.folders.unshift(d); renderSidebar(); newDraft(d); } };
+  $('search').oninput = (e) => { S.filter = e.target.value.trim().toLowerCase(); renderSidebar(); };
+  $('openSettings').onclick = () => { renderSettings(); $('settings').classList.remove('hidden'); };
+  $('closeSettings').onclick = () => $('settings').classList.add('hidden');
+  $('settings').onclick = (e) => { if (e.target.id === 'settings') $('settings').classList.add('hidden'); };
+  $('cwdBtn').onclick = () => { if (S.current.draft) pickDraftFolder(); else desk.invoke('open', S.current.cwd); };
+  $('title').onchange = () => { if (!S.current.draft) desk.invoke('thread:update', S.current.id, { title: $('title').value.trim() || 'Luồng mới' }); };
+  $('title').onkeydown = (e) => { if (e.key === 'Enter') $('input').focus(); };
+  $('pinBtn').onclick = () => { S.current.pinned = !S.current.pinned; desk.invoke('thread:update', S.current.id, { pinned: S.current.pinned }); renderHead(); };
+  $('deleteBtn').onclick = async () => {
+    if (!window.confirm('Xoá luồng "' + (S.current.title || 'Luồng mới') + '" khỏi AI Desk?\n(Phiên trong công cụ gốc vẫn còn.)')) return;
+    const cwd = S.current.cwd;
+    await desk.invoke('thread:delete', S.current.id); S.threads.delete(S.current.id); newDraft(cwd);
+  };
+  $('engineSel').onchange = (e) => changeOption('engine', e.target.value);
+  $('modelSel').onchange = (e) => changeOption('model', e.target.value);
+  $('effortSel').onchange = (e) => changeOption('effort', e.target.value);
+  $('modeSel').onchange = (e) => changeOption('mode', e.target.value);
+  $('sendBtn').onclick = send;
+  $('attachBtn').onclick = async () => addFiles(await desk.invoke('files:pick'));
+  const input = $('input');
+  input.oninput = () => { autosize(); updateRunState(); };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+    if (e.key === 'Escape') { const sum = summaryOf(); if (sum && sum.state === 'running') desk.invoke('stop', S.current.id); }
+  };
+  input.onpaste = async (e) => {
+    const items = [...((e.clipboardData && e.clipboardData.items) || [])];
+    const files = items.filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    for (const f of files) {
+      const p = desk.pathForFile(f);
+      if (p) { addFiles([p]); continue; }
+      const buf = new Uint8Array(await f.arrayBuffer()); let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      addFiles([await desk.invoke('paste:image', btoa(bin), (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg'))]);
+    }
+  };
+  let depth = 0;
+  window.addEventListener('dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { depth++; $('drop').classList.remove('hidden'); } });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) $('drop').classList.add('hidden'); });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault(); depth = 0; $('drop').classList.add('hidden');
+    addFiles([...(e.dataTransfer.files || [])].map((f) => desk.pathForFile(f)).filter(Boolean));
+  });
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (a) { e.preventDefault(); desk.invoke('open', a.getAttribute('href')); }
+  });
+  document.addEventListener('keydown', (e) => { if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newDraft(); } });
+  const side = $('side'); const w = Number(localStorage.getItem('sideW')); if (w) side.style.width = w + 'px';
+  $('resizer').onmousedown = (e) => {
+    const x0 = e.clientX, w0 = side.offsetWidth;
+    const move = (ev) => { side.style.width = Math.min(480, Math.max(200, w0 + ev.clientX - x0)) + 'px'; };
+    const up = () => { localStorage.setItem('sideW', side.offsetWidth); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  };
+  setInterval(sidebarSoon, 60000);
+}
+
+(async function init() {
+  const r = await desk.invoke('init');
+  S.settings = r.settings; S.shared = r.shared;
+  for (const t of r.threads) S.threads.set(t.id, t);
+  wire();
+  renderSidebar();
+  const open = new URLSearchParams(location.search).get('open');
+  if (open && S.threads.has(open)) openThread(open); else newDraft();
+  if (open === 'settings') { renderSettings(); $('settings').classList.remove('hidden'); }
+})();

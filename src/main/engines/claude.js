@@ -1,0 +1,163 @@
+// Claude Code, driven as `claude -p` with stream-json in and out (one process per thread while it is in use).
+// Permission prompts come back to us as control_request can_use_tool (needs --permission-prompt-tool stdio and the
+// initialize handshake). Login stays with Claude Code itself: we never read or pass its credentials.
+const { JsonlProcess } = require('./proc');
+const C = require('./common');
+
+const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', all: 'bypassPermissions' };
+
+class ClaudeEngine {
+  constructor(thread, emit, settings, shared) {
+    this.thread = thread; this.emit = emit; this.settings = settings; this.shared = shared;
+    this.io = null; this.busy = false; this.turnStart = 0; this.reqSeq = 0;
+    this.blocks = new Map(); this.msgId = ''; this.openText = []; this.permissions = new Map();
+    this.spawnedWith = null;
+  }
+  exe() { return this.settings.paths.claude; }
+  _args() {
+    const t = this.thread;
+    const a = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+      '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--permission-mode', MODES[t.mode] || 'default'];
+    if (t.mode === 'all') a.push('--dangerously-skip-permissions');
+    if (t.model) a.push('--model', t.model);
+    if (t.effort) a.push('--effort', t.effort);
+    if (t.engineSession) a.push('--resume', t.engineSession);
+    return a;
+  }
+  _start() {
+    const args = this._args();
+    this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode };
+    const io = this.io = new JsonlProcess(this.exe(), args, { cwd: this.thread.cwd });
+    io.on('message', (m) => this._onMessage(m));
+    io.on('exit', (code, tail) => {
+      if (this.io !== io) return;
+      this.io = null;
+      if (this.busy) {
+        this.busy = false;
+        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: 'Claude Code đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-500) });
+        this.emit({ t: 'status', state: 'idle' });
+      }
+    });
+    io.write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', hooks: null } });
+  }
+  async send({ text, files }) {
+    const t = this.thread;
+    const s = this.spawnedWith;
+    // Effort and a switch to or from "approve everything" only take effect at start: restart, resuming the session.
+    if (this.io && !this.busy && s && (s.effort !== t.effort || (s.mode === 'all') !== (t.mode === 'all'))) this.dispose();
+    if (!this.io) this._start();
+    else {
+      if (s.model !== t.model) { this.io.write({ type: 'control_request', request_id: 'm' + (++this.reqSeq), request: { subtype: 'set_model', model: t.model || 'default' } }); s.model = t.model; }
+      if (s.mode !== t.mode) { this.io.write({ type: 'control_request', request_id: 'p' + (++this.reqSeq), request: { subtype: 'set_permission_mode', mode: MODES[t.mode] || 'default' } }); s.mode = t.mode; }
+    }
+    const { images, others } = C.splitFiles(files);
+    const content = [{ type: 'text', text: C.withFileList(text, others) || '(xem ảnh)' }];
+    for (const im of images) content.push({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data() } });
+    if (!this.busy) { this.busy = true; this.turnStart = Date.now(); this.emit({ t: 'status', state: 'running' }); }
+    this.io.write({ type: 'user', message: { role: 'user', content } });
+  }
+  interrupt() { if (this.io && this.busy) this.io.write({ type: 'control_request', request_id: 'i' + (++this.reqSeq), request: { subtype: 'interrupt' } }); }
+  answer(reqId, optionId) {
+    const req = this.permissions.get(reqId);
+    if (!req || !this.io) return;
+    this.permissions.delete(reqId);
+    let response;
+    if (optionId === 'deny') response = { behavior: 'deny', message: 'Người dùng từ chối.' };
+    else {
+      response = { behavior: 'allow', updatedInput: req.input };
+      if (optionId === 'always' && req.suggestions) response.updatedPermissions = req.suggestions;
+    }
+    this.io.write({ type: 'control_response', response: { subtype: 'success', request_id: reqId, response } });
+    this.emit({ t: 'permission_done', reqId, choice: optionId });
+  }
+  dispose() { const io = this.io; this.io = null; if (io) io.kill(); this.busy = false; }
+
+  _onMessage(m) {
+    switch (m.type) {
+      case 'system':
+        if (m.subtype === 'init' && m.session_id && m.session_id !== this.thread.engineSession) this.emit({ t: 'session', id: m.session_id });
+        break;
+      case 'control_response': {
+        const r = m.response && m.response.response;
+        if (m.response && m.response.request_id === 'init' && r) {
+          if (Array.isArray(r.models)) this.shared.setModels('claude', r.models.map((x) => ({ id: x.value, name: x.displayName, efforts: x.supportedEffortLevels || [] })));
+          if (r.account) this.shared.setAccount('claude', (r.account.subscriptionType || '') + (r.account.email ? ' · ' + r.account.email : ''));
+        }
+        if (m.response && m.response.subtype === 'error' && m.response.request_id !== 'init') this.emit({ t: 'notice', message: 'Claude Code: ' + (m.response.error || 'lỗi') });
+        break;
+      }
+      case 'control_request':
+        if (m.request && m.request.subtype === 'can_use_tool') this._permission(m);
+        else this.io.write({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'không hỗ trợ' } });
+        break;
+      case 'stream_event': this._stream(m.event || {}); break;
+      case 'assistant': this._assistant(m.message || {}, m.parent_tool_use_id); break;
+      case 'user': this._toolResults(m.message || {}); break;
+      case 'rate_limit_event': this._rateLimit(m.rate_limit_info || {}); break;
+      case 'result': {
+        this.busy = false;
+        for (const id of this.openText) this.emit({ t: 'text_done', id, text: this.blocks.get(id) || '' });
+        this.openText = [];
+        const cost = m.total_cost_usd ? '$' + m.total_cost_usd.toFixed(3) : '';
+        const err = m.is_error ? (m.result || m.subtype || 'lỗi') : '';
+        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), usage: cost, error: m.subtype === 'error_during_execution' && !m.result ? 'Đã dừng.' : err });
+        this.emit({ t: 'status', state: 'idle' });
+        break;
+      }
+    }
+  }
+  _stream(ev) {
+    if (ev.type === 'message_start') { this.msgId = (ev.message && ev.message.id) || String(Date.now()); return; }
+    const id = this.msgId + ':' + ev.index;
+    if (ev.type === 'content_block_start' && ev.content_block) {
+      const kind = ev.content_block.type;
+      if (kind === 'text') { this.blocks.set(id, ''); this.openText.push(id); }
+      if (kind === 'thinking') this.blocks.set(id, '');
+    } else if (ev.type === 'content_block_delta' && ev.delta) {
+      if (ev.delta.type === 'text_delta') { this.blocks.set(id, (this.blocks.get(id) || '') + ev.delta.text); this.emit({ t: 'text', id, delta: ev.delta.text }); }
+      if (ev.delta.type === 'thinking_delta' && ev.delta.thinking) this.emit({ t: 'thinking', id, delta: ev.delta.thinking });
+    }
+  }
+  _assistant(msg, parent) {
+    for (const b of msg.content || []) {
+      if (b.type === 'text') {
+        // The complete block: replaces what streamed (the oldest open block of this message).
+        const id = this.openText.find((x) => x.startsWith((msg.id || '') + ':'));
+        if (id) { this.openText.splice(this.openText.indexOf(id), 1); this.emit({ t: 'text_done', id, text: b.text }); }
+        else if (!parent) this.emit({ t: 'text_done', id: (msg.id || Date.now()) + ':t', text: b.text });
+      } else if (b.type === 'tool_use') {
+        const { kind, title } = C.toolTitle(b.name, b.input);
+        this.emit({ t: 'tool', id: b.id, kind, title: (parent ? '↳ ' : '') + title, detail: kind === 'cmd' ? (b.input.command || '') : C.shortJson(b.input), diff: C.editDiff(b.name, b.input) });
+        if (b.name === 'TodoWrite' && Array.isArray(b.input.todos)) this.emit({ t: 'plan', entries: b.input.todos.map((x) => ({ text: x.content || x.activeForm, status: x.status })) });
+      }
+    }
+  }
+  _toolResults(msg) {
+    if (!Array.isArray(msg.content)) return;
+    for (const b of msg.content) {
+      if (b.type !== 'tool_result') continue;
+      const out = Array.isArray(b.content) ? b.content.map((c) => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n') : String(b.content || '');
+      this.emit({ t: 'tool_update', id: b.tool_use_id, status: b.is_error ? 'error' : 'done', output: out });
+    }
+  }
+  _permission(m) {
+    const r = m.request;
+    const { title } = C.toolTitle(r.tool_name, r.input);
+    this.permissions.set(m.request_id, { input: r.input, suggestions: r.permission_suggestions });
+    if (this.thread.mode === 'all') return this.answer(m.request_id, 'once');
+    const options = [{ id: 'once', label: 'Cho phép', kind: 'allow' }];
+    if (r.permission_suggestions && r.permission_suggestions.length) options.push({ id: 'always', label: 'Cho phép trong cả phiên', kind: 'allow_always' });
+    options.push({ id: 'deny', label: 'Từ chối', kind: 'reject' });
+    this.emit({ t: 'permission', reqId: m.request_id, title: (r.display_name || r.tool_name) + ': ' + title, detail: r.input && r.input.command ? r.input.command : C.shortJson(r.input, 2500), options });
+  }
+  _rateLimit(info) {
+    const w = info.unifiedWindows || {};
+    const part = [];
+    if (w.five_hour) part.push('5 giờ ' + Math.round((w.five_hour.utilization || 0) * 100) + '%');
+    if (w.seven_day) part.push('tuần ' + Math.round((w.seven_day.utilization || 0) * 100) + '%');
+    if (part.length) this.shared.setUsage('claude', 'Claude đã dùng: ' + part.join(', '), info.status !== 'allowed');
+  }
+}
+
+module.exports = { ClaudeEngine, CLAUDE_FALLBACK_MODELS: [
+  { id: 'default', name: 'Mặc định' }, { id: 'opus', name: 'Opus 5.5' }, { id: 'fable', name: 'Fable 5.2' }, { id: 'sonnet', name: 'Sonnet 5.5' }, { id: 'haiku', name: 'Haiku 5.5' }] };
