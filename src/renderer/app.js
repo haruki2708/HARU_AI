@@ -525,7 +525,7 @@ const APP_COMMANDS = [
     const v = EFFORT_ALIAS[a.toLowerCase()]; if (!v) return toast('Mức không hợp lệ: ' + a);
     changeOption('effort', v); toast('Mức suy nghĩ: ' + (EFF[v] || v));
   } },
-  { name: 'mode', hint: '[hoi|sua|kehoach|tudong|tatca]', description: 'Đổi chế độ quyền: hỏi trước / tự sửa file / chỉ lập kế hoạch / tự duyệt tất cả', run: (a) => {
+  { name: 'mode', hint: '[hoi|sua|kehoach|tudong|tatca]', description: 'Đổi chế độ quyền: hỏi trước / tự sửa file / chỉ lập kế hoạch / tự động / tự duyệt tất cả', run: (a) => {
     if (!a) return picker('modeSel');
     const v = MODE_ALIAS[a.toLowerCase().replace(/\s/g, '')]; if (!v) return toast('Chế độ không hợp lệ: ' + a);
     changeOption('mode', v); toast('Chế độ: ' + MODE_NAME[v]);
