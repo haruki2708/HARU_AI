@@ -144,7 +144,12 @@ class ClaudeEngine {
       case 'stream_event': this._stream(m.event || {}); break;
       case 'assistant': this._assistant(m.message || {}, m.parent_tool_use_id); break;
       case 'user':
-        if (m.isReplay) { if (m.uuid) this.emit({ t: 'user_id', uuid: m.uuid }); break; }
+        if (m.isReplay) {
+          const c = m.message && m.message.content;
+          const text = typeof c === 'string' ? c : (Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '');
+          if (m.uuid) this.emit({ t: 'user_id', uuid: m.uuid, text });
+          break;
+        }
         this._toolResults(m.message || {}); break;
       case 'rate_limit_event': this._rateLimit(m.rate_limit_info || {}); break;
       case 'result': {

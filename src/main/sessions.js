@@ -10,6 +10,8 @@ const Reduce = require('../shared/reduce');
 const C = require('./engines/common');
 
 const LIST_LIMIT = 40;
+// A Claude session written to this recently may still be open in a terminal (an integrator or lane session).
+const RECENT = 30 * 60 * 1000;
 const TAIL = 24 * 1024 * 1024; // long sessions (the integrator's reach 250 MB): rebuild only from their last 24 MB
 
 function sameDir(a, b) {
@@ -99,7 +101,7 @@ function importClaude(cwd, id) {
     }
   }
   for (const it of thread.items) if (it.k === 'tool' && it.status === 'running') it.status = 'done';
-  return { items: thread.items, model: claudeModelAlias(model) };
+  return { items: thread.items, model: claudeModelAlias(model), recentlyUsed: Date.now() - st.mtimeMs < RECENT };
 }
 
 // ---------- Codex ----------

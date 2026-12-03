@@ -310,7 +310,7 @@ async function forkThread(t) {
   const nt = Object.assign(JSON.parse(JSON.stringify(t)), { id: crypto.randomUUID(), title: (t.title || 'Luồng') + ' (nhánh)', titleSet: true, pinned: false, attention: false,
     state: 'idle', createdAt: now, updatedAt: now, engineSession: session, pendingShell: [] });
   if (forkNext) nt.forkNext = true; else delete nt.forkNext;
-  for (const it of nt.items) { if (it.k === 'perm' && !it.choice) it.choice = 'expired'; if (it.k === 'tool' && it.status === 'running') it.status = 'error'; }
+  for (const it of nt.items) { if (it.k === 'perm' && !it.choice) it.choice = 'expired'; if (it.k === 'tool' && it.status === 'running') it.status = 'error'; delete it.awaitId; }
   Reduce.apply(nt, { t: 'notice', message: 'Tách nhánh từ luồng "' + (t.title || '') + '". Từ đây hai luồng đi riêng; luồng gốc không đổi.' });
   threads.set(nt.id, nt); saveThread(nt, true);
   return summary(nt);
@@ -331,7 +331,7 @@ function sendMessage(t, msg) {
   const text = String(msg.text || '').trim(); const files = (msg.files || []).filter((f) => fs.existsSync(f));
   if (!text && !files.length) return false;
   if (!t.title) { t.title = text.split('\n')[0].slice(0, 70) || 'Luồng mới'; send('thread:meta', summary(t)); }
-  onEvent(t, { t: 'user', text, files, at: Date.now() });
+  onEvent(t, { t: 'user', text, files, at: Date.now(), awaitId: t.engine === 'claude' });
   const toModel = withShellContext(t, text);
   Promise.resolve().then(() => engineFor(t).send({ text: toModel, files })).catch((err) => onEvent(t, { t: 'error', message: String(err && err.message || err) }));
   return true;
@@ -350,14 +350,19 @@ ipcMain.handle('sessions:import', async (_e, s, cwd) => {
   const d = settings.defaults; const now = Date.now();
   const t = { id: crypto.randomUUID(), title: s.title || 'Phiên cũ', titleSet: true, engine: s.engine, model: (d.models && d.models[s.engine]) || '', effort: (d.efforts && d.efforts[s.engine]) || '',
     mode: 'ask', cwd, createdAt: now, updatedAt: s.updatedAt || now, items: [], engineSession: s.id, state: 'idle' };
-  if (s.engine === 'claude') { const r = Sessions.importClaude(cwd, s.id); t.items = r.items; if (r.model) t.model = r.model; }
+  let busyElsewhere = false;
+  if (s.engine === 'claude') { const r = Sessions.importClaude(cwd, s.id); t.items = r.items; if (r.model) t.model = r.model; if (r.recentlyUsed) { t.forkNext = true; busyElsewhere = true; } }
   else if (s.engine === 'codex') { const r = await Sessions.importCodex(hubs.codex, s.id); t.items = r.items; if (s.model) t.model = s.model; }
   else { threads.set(t.id, t); await engineFor(t).loadHistory(); }
   for (const it of t.items) if (it.k === 'tool' && it.status === 'running') it.status = 'done';
   // Very long sessions: keep the end so the window stays fast (the tool itself still has the whole history).
   const KEEP = 600, cut = t.items.length - KEEP;
   if (cut > 0) t.items = [{ k: 'notice', text: 'Phiên dài: chỉ hiện ' + KEEP + ' mục cuối (bỏ ' + cut + ' mục đầu). Công cụ vẫn nhớ toàn bộ phiên.' }].concat(t.items.slice(cut));
-  Reduce.apply(t, { t: 'notice', message: 'Mở từ phiên đã làm ngoài AI Desk (' + { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[s.engine] + '). Hỏi tiếp để làm tiếp phiên này.' + (s.engine === 'claude' ? ' Nếu phiên đó vẫn đang mở ở terminal, Claude Code sẽ làm tiếp trên một bản sao.' : '') });
+  // Two programs writing one session could tangle its history, so a Claude session used in the last 30 minutes is
+  // continued on a branch (--fork-session): the terminal's session stays as it is.
+  Reduce.apply(t, { t: 'notice', message: 'Mở từ phiên đã làm ngoài AI Desk (' + { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[s.engine] + '). ' +
+    (busyElsewhere ? 'Phiên này vừa được dùng trong 30 phút qua, có thể còn mở ở terminal: hỏi tiếp ở đây sẽ làm trên một nhánh riêng, phiên ở terminal giữ nguyên.'
+      : 'Hỏi tiếp để làm tiếp phiên này. Nếu nó còn mở ở terminal hay SpaceVibe Deck, hãy đóng ở đó trước (hai nơi cùng ghi một phiên có thể làm rối lịch sử).') });
   t.updatedAt = Date.now();
   threads.set(t.id, t);
   if (!settings.folders.includes(cwd)) { settings.folders.unshift(cwd); saveSettings(); }
