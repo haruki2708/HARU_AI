@@ -5,12 +5,16 @@ const { JsonlProcess, RpcPeer } = require('./proc');
 const C = require('./common');
 const U = require('../usage');
 
+// auto: Codex's auto review (approvalsReviewer auto_review) answers approval requests instead of the user.
 const POLICY = {
-  ask: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
-  edits: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
-  plan: { approvalPolicy: 'on-request', sandbox: 'read-only' },
-  all: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
+  ask: { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' },
+  edits: { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' },
+  plan: { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' },
+  auto: { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'auto_review' },
+  all: { approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' },
 };
+// turn/start takes the approval fields but not `sandbox` (that one is per thread).
+function turnPolicy(mode) { const p = POLICY[mode] || POLICY.ask; return { approvalPolicy: p.approvalPolicy, approvalsReviewer: p.approvalsReviewer }; }
 
 class CodexHub {
   constructor(settings, shared) { this.settings = settings; this.shared = shared; this.rpc = null; this.ready = null; this.threads = new Map(); this.loaded = new Set(); }
@@ -67,6 +71,7 @@ class CodexHub {
 
 class CodexEngine {
   constructor(thread, emit, settings, shared, hub) {
+    this.changes = new Map(); // fileChange item id -> its diff, shown on the approval card
     this.thread = thread; this.emit = emit; this.shared = shared; this.hub = hub; this.busy = false; this.turnId = null; this.turnStart = 0; this.permissions = new Map();
   }
   async _thread() {
@@ -101,7 +106,7 @@ class CodexEngine {
       if (this.busy && this.turnId) { await this.hub.rpc.request('turn/steer', { threadId, input, expectedTurnId: this.turnId }); return; }
       this.busy = true; this.turnStart = Date.now(); this.emit({ t: 'status', state: 'running' });
       const t = this.thread;
-      const params = Object.assign({ threadId, input, model: t.model || null, effort: t.effort || null, cwd: t.cwd }, POLICY[t.mode] || POLICY.ask);
+      const params = Object.assign({ threadId, input, model: t.model || null, effort: t.effort || null, cwd: t.cwd }, turnPolicy(t.mode));
       const r = await this.hub.rpc.request('turn/start', params);
       this.turnId = r.turn && r.turn.id;
     } catch (e) {
@@ -133,7 +138,8 @@ class CodexEngine {
     if (/commandExecution/.test(method)) { title = 'Chạy lệnh: ' + String(C.prettyCommand(p.command) || '').slice(0, 120); detail = (p.command || '') + (p.cwd ? '\n(trong ' + p.cwd + ')' : '') + (p.reason ? '\n' + p.reason : ''); }
     else if (/fileChange/.test(method)) title = 'Sửa file' + (p.grantRoot ? ' (cho phép ghi trong ' + p.grantRoot + ')' : '');
     else if (/permissions/.test(method)) title = 'Codex xin thêm quyền';
-    this.emit({ t: 'permission', reqId, title, detail, options: [
+    const diff = /fileChange/.test(method) ? this.changes.get(p.itemId) || null : null;
+    this.emit({ t: 'permission', reqId, title, detail, diff, options: [
       { id: 'accept', label: 'Cho phép', kind: 'allow' }, { id: 'acceptForSession', label: 'Cho phép trong cả phiên', kind: 'allow_always' }, { id: 'decline', label: 'Từ chối', kind: 'reject' }] });
   }
   _notify(method, p) {
@@ -165,7 +171,8 @@ class CodexEngine {
       case 'fileChange': {
         const diff = (item.changes || []).map((c) => ({ path: c.path, unified: c.diff, kind: c.kind && c.kind.type }));
         const title = (item.changes || []).map((c) => path.basename(c.path)).join(', ');
-        if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'edit', title: 'Sửa ' + title, diff });
+        if (!done) { this.changes.set(item.id, diff); return this.emit({ t: 'tool', id: item.id, kind: 'edit', title: 'Sửa ' + title, diff }); }
+        this.changes.delete(item.id);
         return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'completed' ? 'done' : (item.status === 'inProgress' ? 'running' : 'error'), diff });
       }
       case 'mcpToolCall':

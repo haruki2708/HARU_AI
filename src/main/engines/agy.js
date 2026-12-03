@@ -128,7 +128,8 @@ class AgyEngine {
       if (allow) return this.answer(reqId, allow.id);
     }
     const tc = p.toolCall || {};
-    this.emit({ t: 'permission', reqId, title: tc.title || 'Antigravity xin phép', detail: C.shortJson(tc.rawInput || tc.content || '', 2500), options });
+    const diff = this._diff(tc.content);
+    this.emit({ t: 'permission', reqId, title: tc.title || 'Antigravity xin phép', diff, detail: diff ? '' : C.shortJson(tc.rawInput || tc.content || '', 2500), options });
   }
   _update(u) {
     if (this.replaying) return;

@@ -10,7 +10,8 @@ function commandList(cmds) {
   return (cmds || []).filter((c) => c && c.name && !c.name.startsWith('__')).map((c) => ({ name: c.name, description: c.description || '', hint: c.argumentHint || '' }));
 }
 
-const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', all: 'bypassPermissions' };
+// auto: Claude Code's own classifier decides what is safe to run without asking.
+const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', auto: 'auto', all: 'bypassPermissions' };
 
 class ClaudeEngine {
   constructor(thread, emit, settings, shared) {
@@ -149,6 +150,7 @@ class ClaudeEngine {
         if (id) { this.openText.splice(this.openText.indexOf(id), 1); this.emit({ t: 'text_done', id, text: b.text }); }
         else if (!parent) this.emit({ t: 'text_done', id: (msg.id || Date.now()) + ':t', text: b.text });
       } else if (b.type === 'tool_use') {
+        if (b.name === 'AskUserQuestion') continue; // shown as its own question card
         const { kind, title } = C.toolTitle(b.name, b.input);
         this.emit({ t: 'tool', id: b.id, kind, title: (parent ? '↳ ' : '') + title, detail: kind === 'cmd' ? (b.input.command || '') : C.shortJson(b.input), diff: C.editDiff(b.name, b.input) });
         if (b.name === 'TodoWrite' && Array.isArray(b.input.todos)) this.emit({ t: 'plan', entries: b.input.todos.map((x) => ({ text: x.content || x.activeForm, status: x.status })) });
@@ -177,21 +179,19 @@ class ClaudeEngine {
       options.push({ id: 'once', label: 'Duyệt kế hoạch, làm đi', kind: 'allow' }, { id: 'deny', label: 'Chưa, sửa tiếp', kind: 'reject' });
       return this.emit({ t: 'permission', reqId: m.request_id, title: 'Claude xin duyệt kế hoạch', detail: (r.input && r.input.plan) || C.shortJson(r.input, 6000), options });
     }
-    this.emit({ t: 'permission', reqId: m.request_id, title: (r.display_name || r.tool_name) + ': ' + title, detail: r.input && r.input.command ? r.input.command : C.shortJson(r.input, 2500), options });
+    // File edits show their change (review before it is applied); commands show the command.
+    const diff = C.editDiff(r.tool_name, r.input);
+    this.emit({ t: 'permission', reqId: m.request_id, title: (r.display_name || r.tool_name) + ': ' + title, diff,
+      detail: diff ? '' : r.input && r.input.command ? r.input.command : C.shortJson(r.input, 2500), options });
   }
-  // Claude's multiple-choice question: shown as text, the tool is declined so Claude waits for a typed answer.
+  // Claude's multiple-choice question: shown as a card with one button per option (the answer is sent as the next
+  // message); the tool itself is declined so Claude stops and waits for that answer.
   _askAsText(m) {
-    const qs = (m.request.input && m.request.input.questions) || [];
-    const lines = [];
-    for (const q of qs) {
-      lines.push('**' + (q.question || '') + '**');
-      (q.options || []).forEach((o, i) => lines.push((i + 1) + '. ' + (o.label || '') + (o.description ? ' — ' + o.description : '')));
-      lines.push('');
-    }
-    lines.push('_Trả lời bằng cách gõ vào ô chat (ví dụ: số thứ tự hoặc ý của bạn)._');
-    this.emit({ t: 'text_done', id: 'ask-' + m.request_id, text: lines.join('\n') });
+    const qs = ((m.request.input && m.request.input.questions) || []).map((q) => ({ question: q.question || '', header: q.header || '', multi: !!q.multiSelect,
+      options: (q.options || []).map((o) => ({ label: o.label || '', description: o.description || '' })) }));
+    this.emit({ t: 'question', id: 'ask-' + m.request_id, questions: qs });
     this.io.write({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { behavior: 'deny',
-      message: 'AI Desk không hiện được hộp chọn. Câu hỏi đã hiện cho người dùng dưới dạng văn bản; dừng lượt này và chờ họ gõ câu trả lời.' } } });
+      message: 'AI Desk đã hiện câu hỏi và các lựa chọn cho người dùng. Dừng lượt này; câu trả lời của họ đến ở tin nhắn sau.' } } });
   }
   _rateLimit(info) {
     // Only until get_usage has answered once (it also has the per-model limits).

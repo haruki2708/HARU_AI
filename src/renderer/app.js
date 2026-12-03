@@ -134,6 +134,7 @@ function renderItem(it, i) {
     }
     case 'tool': wrap.append(toolCard(it)); break;
     case 'perm': wrap.append(permCard(it)); break;
+    case 'question': wrap.append(questionCard(it, i)); break;
     case 'plan': {
       const d = el('div', 'plan');
       for (const e of it.entries || []) { const r = el('div', 'pi ' + (e.status || '')); r.append(el('span', 'b', e.status === 'completed' ? '✓' : e.status === 'in_progress' ? '◐' : '○'), el('span', '', e.text)); d.append(r); }
@@ -187,6 +188,7 @@ function permCard(it) {
   }
   const d = el('div', 'perm');
   d.append(el('div', 'ph', '🔐 ' + it.title));
+  if (it.diff) d.append(diffView(it.diff));
   if (it.detail) d.append(el('pre', '', it.detail));
   const btns = el('div', 'btns');
   for (const o of it.options || []) {
@@ -195,6 +197,40 @@ function permCard(it) {
     btns.append(b);
   }
   d.append(btns);
+  return d;
+}
+// Claude's multiple-choice question: a button per option; the choice is sent as the next message. Answered once any
+// message follows it.
+function questionCard(it, index) {
+  const t = S.current;
+  const answered = t.items.slice(index + 1).some((x) => x.k === 'user');
+  const d = el('div', 'perm question' + (answered ? ' done' : ''));
+  const picks = it.questions.map(() => new Set());
+  const sendAnswer = () => {
+    const parts = it.questions.map((q, qi) => (it.questions.length > 1 ? (q.header || q.question) + ': ' : '') + [...picks[qi]].join(', ')).filter((x) => !/:\s*$/.test(x) && x);
+    if (!parts.length) return toast('Chọn ít nhất một câu trả lời.');
+    desk.invoke('send', t.id, { text: parts.join('\n'), files: [] });
+  };
+  it.questions.forEach((q, qi) => {
+    d.append(el('div', 'ph', '❓ ' + q.question));
+    const btns = el('div', 'btns');
+    for (const o of q.options) {
+      const b = el('button', '', o.label); if (o.description) b.title = o.description;
+      b.disabled = answered;
+      b.onclick = () => {
+        if (q.multi) { picks[qi].has(o.label) ? picks[qi].delete(o.label) : picks[qi].add(o.label); b.classList.toggle('allow', picks[qi].has(o.label)); return; }
+        picks[qi].clear(); picks[qi].add(o.label);
+        btns.querySelectorAll('button').forEach((x) => x.classList.toggle('allow', x === b));
+        if (it.questions.length === 1) sendAnswer();
+      };
+      btns.append(b);
+    }
+    d.append(btns);
+    const desc = q.options.filter((o) => o.description).map((o) => o.label + ': ' + o.description).join('\n');
+    if (desc) d.append(el('div', 'hint', desc));
+  });
+  if (!answered && (it.questions.length > 1 || it.questions.some((q) => q.multi))) { const go = el('button', 'btn primary', 'Gửi câu trả lời'); go.onclick = sendAnswer; d.append(go); }
+  if (!answered) d.append(el('div', 'hint', 'Hoặc gõ câu trả lời khác vào ô chat.'));
   return d;
 }
 function addCopy(container) {
@@ -305,6 +341,10 @@ function syncComposer(fromShared) {
   for (const e of efforts) effortSel.append(new Option(EFF[e] || e, e));
   if (efforts.length && !efforts.includes(t.effort)) t.effort = efforts.includes('medium') ? 'medium' : efforts[0];
   effortSel.value = t.effort || '';
+  const modes = MODES_FOR[t.engine] || MODES_FOR.agy;
+  modeSel.textContent = '';
+  for (const m of modes) modeSel.append(new Option(MODE_NAME[m], m));
+  if (!modes.includes(t.mode)) t.mode = 'ask';
   modeSel.value = t.mode || 'ask';
   $('chromeBtn').classList.toggle('hidden', t.engine !== 'claude');
   $('chromeBtn').classList.toggle('on', !!t.chrome);
@@ -451,8 +491,10 @@ function renderUsage() {
 
 // ---------- slash commands ----------
 const EFFORT_ALIAS = { low: 'low', it: 'low', 'ít': 'low', medium: 'medium', vua: 'medium', 'vừa': 'medium', high: 'high', ky: 'high', 'kỹ': 'high', xhigh: 'xhigh', max: 'max' };
-const MODE_ALIAS = { ask: 'ask', hoi: 'ask', 'hỏi': 'ask', edits: 'edits', sua: 'edits', 'sửa': 'edits', plan: 'plan', kehoach: 'plan', all: 'all', tatca: 'all' };
-const MODE_NAME = { ask: 'Hỏi trước khi làm', edits: 'Tự sửa file, hỏi lệnh', plan: 'Chỉ lập kế hoạch', all: 'Tự duyệt tất cả' };
+const MODE_ALIAS = { ask: 'ask', hoi: 'ask', 'hỏi': 'ask', edits: 'edits', sua: 'edits', 'sửa': 'edits', plan: 'plan', kehoach: 'plan', auto: 'auto', tudong: 'auto', all: 'all', tatca: 'all' };
+const MODE_NAME = { ask: 'Hỏi trước khi làm', edits: 'Tự sửa file, hỏi lệnh', plan: 'Chỉ lập kế hoạch', auto: 'Tự động (AI tự xét an toàn)', all: 'Tự duyệt tất cả' };
+// Antigravity's ACP server offers no auto mode; Codex's auto is its auto review.
+const MODES_FOR = { claude: ['ask', 'edits', 'plan', 'auto', 'all'], codex: ['ask', 'edits', 'plan', 'auto', 'all'], agy: ['ask', 'edits', 'plan', 'all'] };
 function picker(id) { const s = $(id); s.focus(); try { s.showPicker(); } catch {} }
 const APP_COMMANDS = [
   { name: 'new', description: 'Luồng mới, cùng thư mục, công cụ và model', run: () => newDraftLike() },
@@ -470,7 +512,7 @@ const APP_COMMANDS = [
     const v = EFFORT_ALIAS[a.toLowerCase()]; if (!v) return toast('Mức không hợp lệ: ' + a);
     changeOption('effort', v); toast('Mức suy nghĩ: ' + (EFF[v] || v));
   } },
-  { name: 'mode', hint: '[hoi|sua|kehoach|tatca]', description: 'Đổi chế độ quyền: hỏi trước / tự sửa file / chỉ lập kế hoạch / tự duyệt tất cả', run: (a) => {
+  { name: 'mode', hint: '[hoi|sua|kehoach|tudong|tatca]', description: 'Đổi chế độ quyền: hỏi trước / tự sửa file / chỉ lập kế hoạch / tự duyệt tất cả', run: (a) => {
     if (!a) return picker('modeSel');
     const v = MODE_ALIAS[a.toLowerCase().replace(/\s/g, '')]; if (!v) return toast('Chế độ không hợp lệ: ' + a);
     changeOption('mode', v); toast('Chế độ: ' + MODE_NAME[v]);

@@ -172,7 +172,7 @@ function openTerminal(engine, kind) {
   const p = settings.paths[engine];
   if (!p) return false;
   const run = /\.js$/i.test(p) ? ['node', p] : [p];
-  const args = { claude: { login: ['auth', 'login'], shell: [] }, codex: { login: ['login'], shell: [] }, agy: { login: [], shell: [] } }[engine][kind] || [];
+  const args = { claude: { login: ['auth', 'login'], shell: [] }, codex: { login: ['login'], shell: [] }, agy: { login: ['acp', '--login'], shell: [] } }[engine][kind] || [];
   const title = 'AI Desk - ' + engine;
   spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', ...run, ...args], { detached: true, windowsHide: false, cwd: settings.defaults.cwd || process.env.USERPROFILE }).unref();
   return true;

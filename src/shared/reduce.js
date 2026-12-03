@@ -6,6 +6,7 @@
 //   {t:'tool', id, kind, title, detail} / {t:'tool_update', id, status, output, append, diff, title}
 //   {t:'permission', reqId, title, detail, options:[{id,label,kind}]} / {t:'permission_done', reqId, choice}
 //   {t:'plan', entries:[{text,status}]}
+//   {t:'question', id, questions:[{question, header, multi, options:[{label, description}]}]}   Claude's multiple-choice question
 //   {t:'turn_done', ms, usage, error} / {t:'error', message} / {t:'notice', message}
 // Items: {k:'user'|'text'|'think'|'tool'|'perm'|'plan'|'turn'|'err'|'notice', ...}
 (function (root) {
@@ -50,7 +51,8 @@
         if (ev.diff) it.diff = ev.diff;
         break;
       }
-      case 'permission': items.push({ k: 'perm', reqId: ev.reqId, title: ev.title, detail: ev.detail || '', options: ev.options, choice: null }); break;
+      case 'permission': items.push({ k: 'perm', reqId: ev.reqId, title: ev.title, detail: ev.detail || '', diff: ev.diff || null, options: ev.options, choice: null }); break;
+      case 'question': items.push({ k: 'question', id: ev.id, questions: ev.questions || [] }); break;
       case 'permission_done': { const it = find(items, 'perm', 'reqId', ev.reqId); if (it) it.choice = ev.choice; break; }
       case 'plan': {
         const last = items[items.length - 1];
