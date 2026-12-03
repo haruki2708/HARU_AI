@@ -27,8 +27,8 @@ function setup(ctx) {
 
   // ---------- scheduled tasks ----------
   // {id, name, engine, model, effort, mode, cwd, prompt, schedule: {type: 'daily'|'weekly'|'once', time: 'HH:MM', days: [0-6], date: 'YYYY-MM-DD'},
-  //  enabled, lastRun, lastThread}. Each run opens a new thread and sends the prompt. They run while AI Desk is open; one
-  // missed earlier today runs when AI Desk opens.
+  //  enabled, lastRun, lastThread}. Each run opens a new thread and sends the prompt. They run while HARU AI is open; one
+  // missed earlier today runs when HARU AI opens.
   const tasks = () => (settings().tasks = settings().tasks || []);
   function dueAt(task, now) {
     const s = task.schedule || {}; const [h, m] = String(s.time || '09:00').split(':').map(Number);

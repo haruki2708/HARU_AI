@@ -98,8 +98,8 @@ function renderCostTab(box) {
   box.append(costTable(sum.models));
   const notes = el('div', 'unote');
   notes.append(el('div', '', tr('Đây là số tiền nếu trả theo token trên API, không phải hoá đơn của bạn (bạn trả theo gói tháng).')),
-    el('div', '', tr('Claude Code: mọi phiên trên máy này (terminal, SpaceVibe Deck, AI Desk), đọc từ nhật ký phiên. Không gồm các lượt gọi model không ghi vào nhật ký (công cụ advisor, tóm tắt khi phiên quá dài, đặt tên…); phiên dùng advisor nhiều có thể tốn hơn đáng kể so với số ở đây.')),
-    el('div', '', tr('Codex: mọi phiên trong thư mục .codex. Antigravity: chỉ các lượt chạy trong AI Desk (Antigravity không cho đọc nhật ký của nó), tính từ hôm nay trở đi.')),
+    el('div', '', tr('Claude Code: mọi phiên trên máy này (terminal, SpaceVibe Deck, HARU AI), đọc từ nhật ký phiên. Không gồm các lượt gọi model không ghi vào nhật ký (công cụ advisor, tóm tắt khi phiên quá dài, đặt tên…); phiên dùng advisor nhiều có thể tốn hơn đáng kể so với số ở đây.')),
+    el('div', '', tr('Codex: mọi phiên trong thư mục .codex. Antigravity: chỉ các lượt chạy trong HARU AI (Antigravity không cho đọc nhật ký của nó), tính từ hôm nay trở đi.')),
     el('div', '', tr('Giá lấy từ trang chính thức của Anthropic, OpenAI, Google (tháng {0}); sửa ở Cài đặt → Giá API.', Prices.SOURCES_DATE)));
   box.append(notes);
 }

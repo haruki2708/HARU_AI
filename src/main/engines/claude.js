@@ -35,7 +35,7 @@ class ClaudeEngine {
     if (t.engineSession && t.forkNext) a.push('--fork-session'); // a branch: same history, new session id
     // Claude in Chrome (the browser extension): the same browser tools as in Claude's apps.
     if (t.chrome) a.push('--chrome');
-    // AI Desk's browser pane, as MCP tools (on unless the thread turned it off).
+    // HARU AI's browser pane, as MCP tools (on unless the thread turned it off).
     if (t.browser !== false && this.shared.browserSpec) a.push('--mcp-config', JSON.stringify({ mcpServers: { aidesk_browser: Object.assign({ type: 'stdio' }, this.shared.browserSpec(t.id)) } }));
     return a;
   }
@@ -231,7 +231,7 @@ class ClaudeEngine {
       options: (q.options || []).map((o) => ({ label: o.label || '', description: o.description || '' })) }));
     this.emit({ t: 'question', id: 'ask-' + m.request_id, questions: qs });
     this.io.write({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { behavior: 'deny',
-      message: 'AI Desk đã hiện câu hỏi và các lựa chọn cho người dùng. Dừng lượt này; câu trả lời của họ đến ở tin nhắn sau.' } } });
+      message: 'HARU AI đã hiện câu hỏi và các lựa chọn cho người dùng. Dừng lượt này; câu trả lời của họ đến ở tin nhắn sau.' } } });
   }
   _rateLimit(info) {
     // Only until get_usage has answered once (it also has the per-model limits).

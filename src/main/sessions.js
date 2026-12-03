@@ -1,5 +1,5 @@
-// Sessions started outside AI Desk (terminal, SpaceVibe Deck, the tools' own apps) for a folder, and their history
-// rebuilt as AI Desk items so they can be opened and continued here.
+// Sessions started outside HARU AI (terminal, SpaceVibe Deck, the tools' own apps) for a folder, and their history
+// rebuilt as HARU AI items so they can be opened and continued here.
 //   Claude Code: ~/.claude/projects/<folder with every non-alphanumeric char as '-'>/<session id>.jsonl
 //   Codex: app-server thread/list (cwd) and thread/turns/list.
 //   Antigravity: ACP session/list (filtered by cwd here); history comes from session/load (agy.js loadHistory).

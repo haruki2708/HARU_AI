@@ -1,4 +1,4 @@
-// AI Desk main process: window, thread storage, and the three engines (Claude Code, Codex, Antigravity).
+// HARU AI main process: window, thread storage, and the three engines (Claude Code, Codex, Antigravity).
 const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,10 +28,13 @@ const { JsonlProcess } = require('./engines/proc');
 
 const IDLE_MS = 10 * 60 * 1000;
 // Self-tests (developer only): --test-data=<folder> keeps their threads and settings apart from the owner's and lets them
-// run while the owner's AI Desk is open.
+// run while the owner's HARU AI is open.
 const TEST_DATA = (process.argv.find((a) => a.startsWith('--test-data=')) || '').slice(12);
 if (TEST_DATA) app.setPath('userData', TEST_DATA);
+// The app was called AI Desk until 03/12/2026: a PC that already has that data folder (and none for HARU AI) keeps using it.
+else if (!fs.existsSync(path.join(app.getPath('appData'), 'HARU AI')) && fs.existsSync(path.join(app.getPath('appData'), 'AI Desk'))) app.setPath('userData', path.join(app.getPath('appData'), 'AI Desk'));
 const DATA = app.getPath('userData');
+if (process.argv.includes('--where-data')) { console.log('DATA=' + DATA); process.exit(0); } // developer check
 const THREADS = path.join(DATA, 'threads');
 const PASTE = path.join(DATA, 'paste');
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
@@ -118,7 +121,7 @@ async function fetchUsage(engine) {
   shared.setUsageData(engine, data);
   return shared.usage[engine];
 }
-// Every AI Desk window gets every update (a thread can be open in its own window, side by side with the main one).
+// Every HARU AI window gets every update (a thread can be open in its own window, side by side with the main one).
 function send(channel, ...args) { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, ...args); }
 
 // ---------- engines ----------
@@ -155,7 +158,7 @@ function onEvent(t, ev) {
 }
 function notify(t, body) {
   if (BrowserWindow.getFocusedWindow()) return;
-  try { const n = new Notification({ title: t.title || 'AI Desk', body, silent: false }); n.on('failed', (_e, err) => console.error('notification failed:', err)); n.show(); } catch {}
+  try { const n = new Notification({ title: t.title || 'HARU AI', body, silent: false }); n.on('failed', (_e, err) => console.error('notification failed:', err)); n.show(); } catch {}
   win.flashFrame(true);
 }
 function sweep() {
@@ -206,14 +209,14 @@ function openTerminal(engine, kind) {
   if (!p) return false;
   const run = /\.js$/i.test(p) ? ['node', p] : [p];
   const args = { claude: { login: ['auth', 'login'], shell: [] }, codex: { login: ['login'], shell: [] }, agy: { login: ['acp', '--login'], shell: [] } }[engine][kind] || [];
-  const title = 'AI Desk - ' + engine;
+  const title = 'HARU AI - ' + engine;
   spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', ...run, ...args], { detached: true, windowsHide: false, cwd: settings.defaults.cwd || process.env.USERPROFILE }).unref();
   return true;
 }
 
 
 // ---------- "!" shell commands ----------
-// Codex runs them itself (thread/shellCommand, so the output is in its context). For Claude and Antigravity AI Desk
+// Codex runs them itself (thread/shellCommand, so the output is in its context). For Claude and Antigravity HARU AI
 // runs them in the thread's folder with PowerShell and hands the output to the model at the start of the next message.
 const PWSH = ['C:/Program Files/PowerShell/7/pwsh.exe'].find((p) => fs.existsSync(p)) || 'powershell.exe';
 const SHELL_TIMEOUT = 5 * 60 * 1000;
@@ -366,7 +369,7 @@ function sendMessage(t, msg) {
 }
 ipcMain.handle('stop', (_e, id) => { const sh = shells.get(id); if (sh) sh.kill(); const e = engines.get(id); if (e) e.interrupt(); return true; });
 ipcMain.handle('shell', (_e, id, command) => { const t = threads.get(id); if (!t || !String(command || '').trim()) return false; runShell(t, String(command).trim()); return true; });
-// Sessions of this folder started outside AI Desk, newest first; inDesk names the AI Desk thread that already has one.
+// Sessions of this folder started outside HARU AI, newest first; inDesk names the HARU AI thread that already has one.
 ipcMain.handle('sessions:list', async (_e, cwd) => {
   const safe = (p) => Promise.resolve().then(p).catch(() => []);
   const lists = await Promise.all([safe(() => Sessions.listClaude(cwd)), safe(() => Sessions.listCodex(hubs.codex, cwd)), safe(() => Sessions.listAgy(hubs.agy, cwd))]);
@@ -388,7 +391,7 @@ ipcMain.handle('sessions:import', async (_e, s, cwd) => {
   if (cut > 0) t.items = [{ k: 'notice', text: T('Phiên dài: chỉ hiện {0} mục cuối (bỏ {1} mục đầu). Công cụ vẫn nhớ toàn bộ phiên.', KEEP, cut) }].concat(t.items.slice(cut));
   // Two programs writing one session could tangle its history, so a Claude session used in the last 30 minutes is
   // continued on a branch (--fork-session): the terminal's session stays as it is.
-  Reduce.apply(t, { t: 'notice', message: T('Mở từ phiên đã làm ngoài AI Desk ({0}).', { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[s.engine]) + ' ' +
+  Reduce.apply(t, { t: 'notice', message: T('Mở từ phiên đã làm ngoài HARU AI ({0}).', { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[s.engine]) + ' ' +
     (busyElsewhere ? T('Phiên này vừa được dùng trong 30 phút qua, có thể còn mở ở terminal: hỏi tiếp ở đây sẽ làm trên một nhánh riêng, phiên ở terminal giữ nguyên.')
       : T('Hỏi tiếp để làm tiếp phiên này. Nếu nó còn mở ở terminal hay SpaceVibe Deck, hãy đóng ở đó trước (hai nơi cùng ghi một phiên có thể làm rối lịch sử).')) });
   t.updatedAt = Date.now();
@@ -441,10 +444,10 @@ ipcMain.handle('threads:search', (_e, q) => {
 // Export: the conversation as Markdown (messages, tool steps as one line each).
 ipcMain.handle('thread:export', async (_e, id) => {
   const t = threads.get(id); if (!t) return null;
-  const name = (t.title || 'AI Desk').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'AI Desk';
+  const name = (t.title || 'HARU AI').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'HARU AI';
   const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(_e.sender) || win, { title: T('Xuất ra file Markdown'), defaultPath: path.join(t.cwd || app.getPath('documents'), name + '.md'), filters: [{ name: 'Markdown', extensions: ['md'] }] });
   if (r.canceled || !r.filePath) return null;
-  const out = ['# ' + (t.title || 'AI Desk'), '', '_' + { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[t.engine] + ' · ' + (t.model || '') + ' · ' + (t.cwd || '') + '_', ''];
+  const out = ['# ' + (t.title || 'HARU AI'), '', '_' + { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[t.engine] + ' · ' + (t.model || '') + ' · ' + (t.cwd || '') + '_', ''];
   for (const it of t.items || []) {
     if (it.k === 'user') out.push('## ' + T('Bạn'), '', it.text || '', '');
     else if (it.k === 'text') out.push(it.text || '', '');
@@ -475,7 +478,7 @@ ipcMain.handle('file:saveCopy', async (_e, f) => {
 });
 // ---------- tokens and cost ----------
 // Claude Code and Codex: their session logs, read by costscan.js in its own process (incremental). Antigravity: the
-// ledger AI Desk writes after each turn. Answer: {days: {date: {'engine|model|tier': {in,out,cr,cw5,cw1h,n}}}, at, scanning}.
+// ledger HARU AI writes after each turn. Answer: {days: {date: {'engine|model|tier': {in,out,cr,cw5,cw1h,n}}}, at, scanning}.
 let costScan = null;
 function costDays() {
   let days = {}, at = 0;
@@ -527,7 +530,7 @@ ipcMain.handle('settings:detect', () => { settings.paths = detect(); saveSetting
 // One thread in a window of its own (snap two windows side by side with Win+Left / Win+Right).
 function openThreadWindow(id) {
   const w = new BrowserWindow({
-    width: 960, height: 900, minWidth: 600, minHeight: 500, backgroundColor: '#1d1d1b', title: 'AI Desk', autoHideMenuBar: true,
+    width: 960, height: 900, minWidth: 600, minHeight: 500, backgroundColor: '#1d1d1b', title: 'HARU AI', autoHideMenuBar: true,
     icon: nativeImage.createFromPath(path.join(__dirname, '..', 'renderer', 'icon.png')),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
   });
@@ -542,7 +545,7 @@ ipcMain.handle('thread:viewing', (_e, id) => { viewing.set(_e.sender.id, id); re
 ipcMain.handle('window:open', (_e, id) => { if (threads.has(id)) openThreadWindow(id); return true; });
 function createWindow() {
   win = new BrowserWindow({
-    width: 1400, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#1d1d1b', title: 'AI Desk', autoHideMenuBar: true,
+    width: 1400, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#1d1d1b', title: 'HARU AI', autoHideMenuBar: true,
     icon: nativeImage.createFromPath(path.join(__dirname, '..', 'renderer', 'icon.png')),
     // backgroundThrottling off: keep the chat and the thread list current while the window is behind others.
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
@@ -688,8 +691,18 @@ else {
   app.whenReady().then(() => {
     loadThreads();
     if (app.isPackaged) {
-      const lnk = path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'AI Desk.lnk');
+      const lnk = path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'HARU AI.lnk');
       try { shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'update' : 'create', { target: process.execPath, appUserModelId: 'local.aidesk', description: 'Claude Code, Codex, Antigravity' }); } catch {}
+      // Old "AI Desk" shortcuts (Start menu, desktop) whose program is gone after the rename: replace them with HARU AI.
+      for (const dir of [path.dirname(lnk), app.getPath('desktop')]) {
+        const old = path.join(dir, 'AI Desk.lnk');
+        try {
+          if (!fs.existsSync(old) || fs.existsSync(shell.readShortcutLink(old).target)) continue;
+          const neu = path.join(dir, 'HARU AI.lnk');
+          if (!fs.existsSync(neu)) shell.writeShortcutLink(neu, 'create', { target: process.execPath, cwd: path.dirname(process.execPath), appUserModelId: 'local.aidesk', description: 'Claude Code, Codex, Antigravity' });
+          fs.unlinkSync(old);
+        } catch {}
+      }
     }
     createWindow();
     setInterval(sweep, 60 * 1000);
@@ -699,7 +712,7 @@ else {
     // Developer check: --notifytest=<file> shows one notification and writes whether Windows displayed it.
     const nt = process.argv.find((x) => x.startsWith('--notifytest='));
     if (nt) setTimeout(() => {
-      const n = new Notification({ title: 'AI Desk', body: 'Test' });
+      const n = new Notification({ title: 'HARU AI', body: 'Test' });
       const done = (r) => { fs.writeFileSync(nt.slice(13), r); setTimeout(() => app.quit(), 500); };
       n.on('show', () => done('show')); n.on('failed', (_e, err) => done('failed: ' + err));
       n.show(); setTimeout(() => done('no event'), 8000);

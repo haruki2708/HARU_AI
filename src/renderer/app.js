@@ -1,4 +1,4 @@
-// AI Desk window: sidebar, chat view, composer. Pages, dialogs and settings are in pages.js. Talks to the main process
+// HARU AI window: sidebar, chat view, composer. Pages, dialogs and settings are in pages.js. Talks to the main process
 // only through window.desk. Every visible string goes through tr() (shared/i18n.js): the key is the Vietnamese text.
 const $ = (id) => document.getElementById(id);
 const tr = (...a) => I18n.tr(...a);
@@ -173,9 +173,9 @@ function renderAccount() {
   const b = $('accountBtn'); b.textContent = '';
   const acc = (S.shared.accounts || {}).claude || '';
   const plan = ((S.shared.usage || {}).claude || {}).plan || '';
-  const av = el('span', 'avatar', 'AI');
+  const av = el('span', 'avatar', 'H');
   const txt = el('span', 'acc-text');
-  txt.append(el('span', 'acc-name', 'AI Desk'), el('span', 'acc-sub', plan ? 'Claude ' + plan : (acc ? acc.split(' · ')[0] : tr('Tài khoản'))));
+  txt.append(el('span', 'acc-name', 'HARU AI'), el('span', 'acc-sub', plan ? 'Claude ' + plan : (acc ? acc.split(' · ')[0] : tr('Tài khoản'))));
   b.append(av, txt);
   b.title = ['claude', 'agy', 'codex'].map((e) => ENGINE_NAME[e] + ': ' + ((S.shared.accounts || {})[e] || tr('chưa kiểm tra'))).join('\n');
 }
@@ -235,7 +235,7 @@ function renderThread() {
     }
     const other = el('button', ''); other.append(icon('plus', 15), el('span', '', tr('Thư mục khác…'))); other.onclick = pickDraftFolder; fl.append(other);
     welcome.append(fl);
-    if (t.cwd) { const imp = el('button', 'btn ghost'); imp.append(icon('down', 15), el('span', '', tr('Mở phiên đã làm ngoài AI Desk trong {0}…', base(t.cwd)))); imp.onclick = () => openImport(t.cwd); welcome.append(imp); }
+    if (t.cwd) { const imp = el('button', 'btn ghost'); imp.append(icon('down', 15), el('span', '', tr('Mở phiên đã làm ngoài HARU AI trong {0}…', base(t.cwd)))); imp.onclick = () => openImport(t.cwd); welcome.append(imp); }
   } else {
     welcome.classList.add('hidden'); box.classList.remove('hidden');
     // Two or more finished steps in a row fold into one line ("Edited 2 files, ran 3 commands…"). A step still running,

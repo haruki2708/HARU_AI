@@ -17,7 +17,7 @@ const POLICY = {
 // turn/start takes the approval fields but not `sandbox` (that one is per thread).
 function turnPolicy(mode) { const p = POLICY[mode] || POLICY.ask; return { approvalPolicy: p.approvalPolicy, approvalsReviewer: p.approvalsReviewer }; }
 
-// The app server has no slash commands of its own: AI Desk turns these into the matching requests, like Codex's
+// The app server has no slash commands of its own: HARU AI turns these into the matching requests, like Codex's
 // terminal does. Skills from skills/list are added after them.
 const CODEX_COMMANDS = [
   { name: 'review', hint: '[điều cần xem]', description: 'Codex xem lại các thay đổi chưa commit (hoặc theo yêu cầu bạn ghi thêm) và báo lỗi' },
@@ -53,7 +53,7 @@ class CodexHub {
       for (const eng of this.threads.values()) eng._serverGone(code, tail);
     });
     this.ready = (async () => {
-      await rpc.request('initialize', { clientInfo: { name: 'ai_desk', title: 'AI Desk', version: '0.1.0' }, capabilities: null });
+      await rpc.request('initialize', { clientInfo: { name: 'haru_ai', title: 'HARU AI', version: '0.1.0' }, capabilities: null });
       rpc.notify('initialized', {});
       rpc.request('model/list', {}).then((r) => {
         const list = (r && r.data || []).filter((m) => !m.hidden).map((m) => ({ id: m.id, name: m.displayName || m.id, efforts: (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort), isDefault: m.isDefault }));
@@ -78,7 +78,7 @@ class CodexHub {
     const eng = params.threadId && this.threads.get(params.threadId);
     if (eng && /requestApproval$/.test(method)) return eng._approval(method, params, id);
     if (method === 'item/tool/requestUserInput') return this.rpc.respond(id, { answers: {} });
-    this.rpc.fail(id, -32601, 'AI Desk không hỗ trợ ' + method);
+    this.rpc.fail(id, -32601, 'HARU AI không hỗ trợ ' + method);
   }
   idle() { for (const e of this.threads.values()) if (e.busy) return false; return true; }
   stop() { if (this.rpc) { const r = this.rpc; this.rpc = null; r.io.kill(); } }
@@ -93,7 +93,7 @@ class CodexEngine {
     await this.hub.ensure();
     const t = this.thread;
     const opts = Object.assign({ cwd: t.cwd, model: t.model || null }, POLICY[t.mode] || POLICY.ask);
-    // AI Desk's browser pane as MCP tools, through the thread's config; turning them on or off reloads the thread.
+    // HARU AI's browser pane as MCP tools, through the thread's config; turning them on or off reloads the thread.
     const browser = t.browser !== false && !!this.shared.browserSpec;
     if (browser) opts.config = { mcp_servers: { aidesk_browser: this.shared.browserSpec(t.id) } };
     if (t.engineSession && this.hub.loaded.has(t.engineSession) && this.loadedBrowser === browser) return t.engineSession;

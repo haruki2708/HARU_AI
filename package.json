@@ -1,8 +1,8 @@
 {
-  "name": "ai-desk",
-  "productName": "AI Desk",
+  "name": "haru-ai",
+  "productName": "HARU AI",
   "version": "0.1.0",
-  "description": "Một cửa sổ cho Claude Code, Codex và Antigravity (dùng nội bộ)",
+  "description": "Một cửa sổ cho Claude Code, Codex và Antigravity",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {
@@ -11,7 +11,7 @@
   },
   "build": {
     "appId": "local.aidesk",
-    "productName": "AI Desk",
+    "productName": "HARU AI",
     "directories": {
       "output": "dist"
     },

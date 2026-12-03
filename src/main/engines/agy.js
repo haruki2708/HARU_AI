@@ -30,7 +30,7 @@ class AgyHub {
     rpc.on('request', (method, params, id) => {
       const e = this.threads.get(params.sessionId);
       if (e && method === 'session/request_permission') return e._permission(params, id);
-      rpc.fail(id, -32601, 'AI Desk không hỗ trợ ' + method);
+      rpc.fail(id, -32601, 'HARU AI không hỗ trợ ' + method);
     });
     rpc.on('exit', (code, tail) => { if (this.rpc !== rpc) return; this.rpc = null; for (const e of this.threads.values()) e._serverGone(code, tail); });
     this.ready = rpc.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'ai_desk', version: '0.1.0' } })
@@ -50,7 +50,7 @@ class AgyEngine {
   async _session() {
     await this.hub.ensure();
     const t = this.thread, rpc = this.hub.rpc;
-    // AI Desk's browser pane as MCP tools for the session; turning them on or off reloads the session.
+    // HARU AI's browser pane as MCP tools for the session; turning them on or off reloads the session.
     const browser = t.browser !== false && !!this.shared.browserSpec;
     const mcpServers = [];
     if (browser) { const s = this.shared.browserSpec(t.id); mcpServers.push({ name: 'aidesk_browser', command: s.command, args: s.args, env: Object.entries(s.env).map(([name, value]) => ({ name, value })) }); }
@@ -189,7 +189,7 @@ class AgyEngine {
       case 'tool_call_update': {
         const status = u.status === 'completed' ? 'done' : (u.status === 'failed' ? 'error' : undefined);
         const out = this._text(u.content) || (u.rawOutput !== undefined ? C.shortJson(u.rawOutput, 20000) : undefined);
-        // Keep AI Desk's own title for its browser tools (Antigravity's would be "Run mcp_aidesk_browser_click").
+        // Keep HARU AI's own title for its browser tools (Antigravity's would be "Run mcp_aidesk_browser_click").
         this.emit({ t: 'tool_update', id: u.toolCallId, status, title: u.title && !C.browserTool(u.title) ? u.title : undefined, output: out || undefined, diff: this._diff(u.content) });
         return;
       }

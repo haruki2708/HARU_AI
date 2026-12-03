@@ -1,4 +1,4 @@
-// AI Desk window, part 2: pages (projects, usage), dialogs (search, import, settings), menus, slash commands, wiring.
+// HARU AI window, part 2: pages (projects, usage), dialogs (search, import, settings), menus, slash commands, wiring.
 
 // ---------- pages ----------
 function showPage(name, arg, fromHist) {
@@ -32,7 +32,7 @@ function renderProjects(box) {
   const add = el('button', 'btn primary'); add.append(icon('plus', 15), el('span', '', tr('Thêm thư mục dự án')));
   add.onclick = async () => { const d = await desk.invoke('folder:pick'); if (d) { if (!S.settings.folders.includes(d)) S.settings.folders.unshift(d); renderPage(); } };
   head.append(add); box.append(head);
-  box.append(el('div', 'hint', tr('Mỗi thư mục làm việc là một dự án. Bấm vào để xem các luồng của nó, mở luồng mới hoặc mở các phiên đã làm ngoài AI Desk.')));
+  box.append(el('div', 'hint', tr('Mỗi thư mục làm việc là một dự án. Bấm vào để xem các luồng của nó, mở luồng mới hoặc mở các phiên đã làm ngoài HARU AI.')));
   const grid = el('div', 'proj-grid');
   for (const f of allFolders()) {
     const list = [...S.threads.values()].filter((t) => t.cwd === f);
@@ -51,7 +51,7 @@ function renderProject(box, f) {
   const h = el('h1'); h.append(icon('folder', 22), el('span', '', base(f)));
   head.append(h);
   const nw = el('button', 'btn primary'); nw.append(icon('plus', 15), el('span', '', tr('Luồng mới'))); nw.onclick = () => newDraft(f);
-  const imp = el('button', 'btn'); imp.append(icon('down', 15), el('span', '', tr('Phiên làm ngoài AI Desk…'))); imp.onclick = () => openImport(f);
+  const imp = el('button', 'btn'); imp.append(icon('down', 15), el('span', '', tr('Phiên làm ngoài HARU AI…'))); imp.onclick = () => openImport(f);
   const op = el('button', 'btn'); op.append(icon('open', 15), el('span', '', tr('Mở thư mục'))); op.onclick = () => desk.invoke('open', f);
   const rm = el('button', 'btn'); rm.textContent = tr('Bỏ khỏi danh sách'); rm.title = tr('Bỏ thư mục khỏi danh sách (không xoá gì trên ổ đĩa)');
   rm.onclick = async () => { S.settings.folders = await desk.invoke('folder:remove', f); showPage('projects'); };
@@ -174,7 +174,7 @@ function renameThread(id) {
 }
 async function deleteThread(id) {
   const sum = S.threads.get(id); if (!sum) return;
-  if (!window.confirm(tr('Xoá luồng "{0}" khỏi AI Desk?\n(Phiên trong công cụ gốc vẫn còn.)', sum.title || tr('Luồng mới')))) return;
+  if (!window.confirm(tr('Xoá luồng "{0}" khỏi HARU AI?\n(Phiên trong công cụ gốc vẫn còn.)', sum.title || tr('Luồng mới')))) return;
   await desk.invoke('thread:delete', id); S.threads.delete(id);
   if (S.current && S.current.id === id) newDraft(sum.cwd); else renderSidebar();
 }
@@ -258,7 +258,7 @@ const APP_COMMANDS = [
   { name: 'terminal', description: 'Mở công cụ đang dùng trong terminal', run: () => desk.invoke('terminal', S.current.engine, 'shell') },
   { name: 'help', description: 'Xem tất cả lệnh /', run: () => openSettings('commands') },
 ];
-const SRC_NAME = { app: 'AI Desk', claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex', file: 'file' };
+const SRC_NAME = { app: 'HARU AI', claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex', file: 'file' };
 function commandsFor(engine) {
   const own = new Set(APP_COMMANDS.map((c) => c.name));
   const list = APP_COMMANDS.map((c) => Object.assign({ src: 'app' }, c, { description: tr(c.description) }));
@@ -351,7 +351,7 @@ function slashKey(e) {
   if (e.key === 'Escape') { e.preventDefault(); $('slash').classList.add('hidden'); slash.open = false; return true; }
   return false;
 }
-// An AI Desk command typed in full (with or without arguments) runs here; any other /command goes to the engine.
+// An HARU AI command typed in full (with or without arguments) runs here; any other /command goes to the engine.
 function runAppCommand(text) {
   const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text);
   if (!m) return false;
@@ -387,9 +387,9 @@ function renderSettings() {
     const box = el('div', 'acct');
     const row = el('div', 'row');
     row.append(el('h3', '', ENGINE_NAME[e]));
-    const login = el('button', 'btn primary', tr('Đăng nhập…')); login.title = tr('Mở cửa sổ đăng nhập riêng của {0}. Bạn tự đăng nhập ở đó; AI Desk không thấy mật khẩu.', ENGINE_NAME[e]);
+    const login = el('button', 'btn primary', tr('Đăng nhập…')); login.title = tr('Mở cửa sổ đăng nhập riêng của {0}. Bạn tự đăng nhập ở đó; HARU AI không thấy mật khẩu.', ENGINE_NAME[e]);
     login.onclick = () => desk.invoke('terminal', e, 'login').then((ok) => toast(ok ? tr('Đã mở cửa sổ đăng nhập. Xong thì bấm Kiểm tra.') : tr('Chưa tìm thấy {0}', ENGINE_NAME[e])));
-    const term = el('button', 'btn', tr('Mở terminal')); term.title = tr('Mở {0} trong terminal (cho việc AI Desk chưa làm được)', ENGINE_NAME[e]);
+    const term = el('button', 'btn', tr('Mở terminal')); term.title = tr('Mở {0} trong terminal (cho việc HARU AI chưa làm được)', ENGINE_NAME[e]);
     term.onclick = () => desk.invoke('terminal', e, 'shell');
     const check = el('button', 'btn', tr('Kiểm tra')); check.onclick = () => { toast(tr('Đang kiểm tra {0}…', ENGINE_NAME[e])); desk.invoke('models:refresh', e); };
     row.append(login, term, check);
@@ -404,7 +404,7 @@ function renderSettings() {
   const det = el('button', 'btn', tr('Dò lại đường dẫn tự động')); det.onclick = async () => { S.settings = await desk.invoke('settings:detect'); renderSettings(); };
   body.append(det);
   const hint = el('p', 'hint');
-  hint.append(tr('Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó trên máy này. AI Desk chỉ điều khiển công cụ, không đọc và không lưu mật khẩu hay token.'), el('br'),
+  hint.append(tr('Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó trên máy này. HARU AI chỉ điều khiển công cụ, không đọc và không lưu mật khẩu hay token.'), el('br'),
     tr('Thiết lập MCP, plugin, skill, CLAUDE.md… của từng công cụ vẫn có hiệu lực như khi dùng trong terminal. Phím F12 mở bảng gỡ lỗi.'));
   body.append(hint);
 }
@@ -450,7 +450,7 @@ function renderAppearance(body) {
   }
 }
 function renderCommandsPanel(body) {
-  body.append(el('div', 'hint', tr('Gõ / trong ô chat để hiện danh sách; ↑ ↓ để chọn, Enter hoặc Tab để dùng. Lệnh của AI Desk chạy ngay trong app; lệnh của công cụ được gửi cho công cụ đó (giống gõ trong terminal).')));
+  body.append(el('div', 'hint', tr('Gõ / trong ô chat để hiện danh sách; ↑ ↓ để chọn, Enter hoặc Tab để dùng. Lệnh của HARU AI chạy ngay trong app; lệnh của công cụ được gửi cho công cụ đó (giống gõ trong terminal).')));
   const gs = [['app', APP_COMMANDS.map((c) => Object.assign({}, c, { description: tr(c.description) }))], ['claude', (S.shared.commands || {}).claude || []], ['agy', (S.shared.commands || {}).agy || []], ['codex', (S.shared.commands || {}).codex || []]];
   for (const [src, list] of gs) {
     body.append(el('h4', '', SRC_NAME[src] + ' (' + list.length + ')'));
@@ -483,7 +483,7 @@ async function rewindTo(uuid) {
   try { await desk.invoke('rewind', t.id, uuid, false); toast(tr('Đã đưa {0} file về.', files.length)); } catch (e) { toast(tr('Không hoàn tác được: {0}', cleanErr(e))); }
 }
 
-// ---------- sessions started outside AI Desk ----------
+// ---------- sessions started outside HARU AI ----------
 async function openImport(cwd) {
   $('importTitle').textContent = tr('Phiên trong {0}', base(cwd));
   const list = $('importList'); list.textContent = '';

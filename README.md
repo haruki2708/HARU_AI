@@ -1,14 +1,16 @@
-# AI Desk
+# HARU AI
+
+(Trước 03/12/2026 tên là AI Desk; thư mục mã nguồn vẫn là D:\AI_DESK.)
 
 Một cửa sổ cho ba công cụ lập trình bằng AI trên máy này: **Claude Code**, **Codex** và **Antigravity**. Dùng nội bộ.
 
-Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn hình).
+Mở app: `dist\win-unpacked\HARU AI.exe` (có lối tắt "HARU AI" ngoài màn hình).
 
 ## Dùng
 
 - **Bố cục**: cột trái có Luồng mới, Tìm kiếm (Ctrl+K, tìm cả trong nội dung), Dự án, Mức dùng và chi phí, Thêm (Tài khoản, Giao diện và ngôn ngữ, Lệnh /, Sửa thanh bên); dưới đó là các luồng đã ghim và các luồng theo ngày (Hôm nay, Hôm qua, từng ngày trong tuần, 30 ngày qua, Cũ hơn). Nút ⟨ ⟩ (Alt + ← / →) quay lại, tiến tới; nút trên cùng bên trái ẩn thanh bên. Rê chuột lên một luồng, bấm ⋯ để đổi tên, ghim, tách nhánh, mở cửa sổ riêng, xuất Markdown, xoá.
 - **Thanh trên**: tên dự án / tên luồng (bấm tên dự án để mở trang dự án, bấm ⌄ để mở tuỳ chọn luồng), nút **Xuất** lưu cuộc trò chuyện thành file Markdown.
-- **Dự án**: mỗi thư mục làm việc là một dự án; trang dự án có các luồng của nó, Luồng mới, Phiên làm ngoài AI Desk, Mở thư mục.
+- **Dự án**: mỗi thư mục làm việc là một dự án; trang dự án có các luồng của nó, Luồng mới, Phiên làm ngoài HARU AI, Mở thư mục.
 - **Giao diện và ngôn ngữ** (Thêm → Giao diện và ngôn ngữ): Tiếng Việt hoặc English, hình nền (ảnh mặc định, ảnh khác của bạn, hoặc tắt), độ tối của hình nền, mục nào hiện ở thanh bên. Tin nhắn đã có trong luồng giữ nguyên ngôn ngữ lúc viết.
 - **Nút mic**: nhấn Win + H để nói, Windows gõ chữ vào ô chat.
 - **Các bước gộp lại**: hai bước liên tiếp trở lên đã xong (đọc, sửa, chạy lệnh…) gộp thành một dòng kiểu "Đã sửa 2 file, chạy 3 lệnh và 5 bước khác ›"; bấm để mở ra. Ô xin phép, câu hỏi và bước đang chạy không bao giờ bị gộp.
@@ -28,29 +30,29 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
 - **Hoàn tác file** (chỉ Claude): rê chuột lên một tin nhắn của bạn, bấm "↶ Hoàn tác file từ đây" (hoặc `/rewind` cho tin nhắn gần nhất). App hiện danh sách file sẽ đổi rồi hỏi lại; cuộc trò chuyện giữ nguyên. Dùng điểm lưu file của Claude Code (như Esc Esc trong terminal).
 - **Cửa sổ riêng** (nút ⧉, hoặc `/window`): mở luồng ra cửa sổ riêng không có cột trái; xếp hai cửa sổ cạnh nhau bằng Win + ← / → để xem song song.
 - **Mở lại luồng cũ**: bấm luồng ở cột trái rồi hỏi tiếp, công cụ nhớ cuộc trò chuyện (dùng phiên của chính công cụ).
-- **Phiên làm ngoài AI Desk** (nút ⤓ cạnh tên thư mục ở cột trái, hoặc nút trên màn hình luồng mới): liệt kê các phiên bạn đã làm trong terminal, SpaceVibe Deck hay app riêng của Claude Code, Codex, Antigravity trong thư mục đó; bấm Mở để xem lại và hỏi tiếp. Phiên rất dài chỉ hiện phần cuối (công cụ vẫn nhớ cả phiên). Phiên Claude được dùng trong 30 phút qua (có thể còn mở ở terminal) thì AI Desk làm tiếp trên một nhánh riêng, phiên ở terminal giữ nguyên; phiên cũ hơn thì làm tiếp chính phiên đó, nên đóng nó ở terminal trước.
+- **Phiên làm ngoài HARU AI** (nút ⤓ cạnh tên thư mục ở cột trái, hoặc nút trên màn hình luồng mới): liệt kê các phiên bạn đã làm trong terminal, SpaceVibe Deck hay app riêng của Claude Code, Codex, Antigravity trong thư mục đó; bấm Mở để xem lại và hỏi tiếp. Phiên rất dài chỉ hiện phần cuối (công cụ vẫn nhớ cả phiên). Phiên Claude được dùng trong 30 phút qua (có thể còn mở ở terminal) thì HARU AI làm tiếp trên một nhánh riêng, phiên ở terminal giữ nguyên; phiên cũ hơn thì làm tiếp chính phiên đó, nên đóng nó ở terminal trước.
 - Một luồng giữ một công cụ. Đổi được model, mức suy nghĩ, chế độ quyền giữa chừng.
 - **🌐 Chrome** (chỉ luồng Claude): bật Claude in Chrome (`--chrome`) để Claude điều khiển trình duyệt Chrome qua tiện ích Claude in Chrome đã cài, cùng bộ công cụ như app Claude.
 - **Artifacts** (thanh bên): mọi file AI đã tạo hoặc sửa trong mọi luồng (trang web, tài liệu, ảnh…), mới nhất trước; lọc theo loại; Xem (khung bên phải), Mở, Hiện trong thư mục, và mở lại luồng đã làm ra file.
-- **Việc hẹn giờ** (thanh bên): đặt việc chạy hằng ngày, hằng tuần (chọn thứ) hoặc một lần, với công cụ, model, chế độ quyền, thư mục và lời nhắn do bạn chọn. Đến giờ AI Desk mở luồng mới tên "⏰ …" và gửi lời nhắn. Chỉ chạy khi AI Desk đang mở; việc lỡ trong ngày chạy khi mở lại app. Ở chế độ "Hỏi trước khi làm", việc dừng chờ bạn cho phép. Có nút Chạy ngay.
+- **Việc hẹn giờ** (thanh bên): đặt việc chạy hằng ngày, hằng tuần (chọn thứ) hoặc một lần, với công cụ, model, chế độ quyền, thư mục và lời nhắn do bạn chọn. Đến giờ HARU AI mở luồng mới tên "⏰ …" và gửi lời nhắn. Chỉ chạy khi HARU AI đang mở; việc lỡ trong ngày chạy khi mở lại app. Ở chế độ "Hỏi trước khi làm", việc dừng chờ bạn cho phép. Có nút Chạy ngay.
 - **Plugin** (thanh bên): plugin đã cài của Claude Code, Antigravity, Codex; bật/tắt và cài thêm (Claude Code, Antigravity) qua lệnh plugin của chính công cụ đó.
 - **Kết nối** (thanh bên): máy chủ MCP của từng công cụ và trạng thái (đã kết nối, cần đăng nhập, lỗi…). Kết nối claude.ai (Gmail, Drive…) bật ở claude.ai → Settings → Connectors.
 - **Hướng dẫn cho AI trong dự án** (trang của một dự án): xem và sửa CLAUDE.md (Claude Code), AGENTS.md (Codex, Antigravity), GEMINI.md (Antigravity) trong thư mục dự án.
-- **Token và chi phí** (Mức dùng và chi phí → Token và chi phí): token đã dùng theo ngày, theo công cụ, theo model, và số tiền nếu trả theo giá API (không phải hoá đơn: bạn trả theo gói). Hôm nay / 7 ngày / 30 ngày / Tháng này / Tất cả; USD hoặc VND với tỷ giá tự đặt. Claude Code: mọi phiên trên máy, đọc từ `~/.claude/projects` (lọc trùng; không gồm các lượt gọi không ghi vào nhật ký như công cụ advisor hay tóm tắt phiên dài, nên phiên dùng advisor nhiều có thể tốn hơn số hiện ra). Codex: `~/.codex/sessions`. Antigravity: chỉ lượt chạy trong AI Desk. Lần đầu đọc khoảng 30 giây cho 2 GB nhật ký, sau đó chỉ đọc phần mới. Giá sửa ở Cài đặt → Giá API (mặc định lấy từ trang chính thức của Anthropic, OpenAI, Google, tháng 12/2026).
+- **Token và chi phí** (Mức dùng và chi phí → Token và chi phí): token đã dùng theo ngày, theo công cụ, theo model, và số tiền nếu trả theo giá API (không phải hoá đơn: bạn trả theo gói). Hôm nay / 7 ngày / 30 ngày / Tháng này / Tất cả; USD hoặc VND với tỷ giá tự đặt. Claude Code: mọi phiên trên máy, đọc từ `~/.claude/projects` (lọc trùng; không gồm các lượt gọi không ghi vào nhật ký như công cụ advisor hay tóm tắt phiên dài, nên phiên dùng advisor nhiều có thể tốn hơn số hiện ra). Codex: `~/.codex/sessions`. Antigravity: chỉ lượt chạy trong HARU AI. Lần đầu đọc khoảng 30 giây cho 2 GB nhật ký, sau đó chỉ đọc phần mới. Giá sửa ở Cài đặt → Giá API (mặc định lấy từ trang chính thức của Anthropic, OpenAI, Google, tháng 12/2026).
 - **Mức dùng** (cột trái, hoặc gõ `/usage`): mỗi tài khoản một mục, mỗi giới hạn một thanh % đã dùng và giờ làm mới.
   - Claude Code: phiên 5 giờ, cả tuần, giới hạn riêng theo model (ví dụ Fable), tuần này dùng cho gì, tín dụng dùng thêm.
   - Antigravity: Gemini và nhóm Claude/GPT, mỗi nhóm giới hạn tuần và 5 giờ.
   - Codex: giới hạn theo gói (gói miễn phí là 30 ngày), số lượt làm mới miễn phí còn lại.
   - Đọc thẳng từ công cụ, không tốn lượt dùng; tự cập nhật sau mỗi lượt. Thanh nhỏ trên ô nhập tóm tắt mức dùng của công cụ đang dùng (bấm vào để xem chi tiết).
 - **Lệnh /**: gõ `/` trong ô chat để hiện danh sách lệnh (↑ ↓ chọn, Enter hoặc Tab dùng, Esc đóng). Xem hết ở **Tài khoản và cài đặt → Lệnh /** hoặc gõ `/help`.
-  - Lệnh của AI Desk chạy ngay trong app: `/new`, `/clear`, `/model [tên]`, `/effort [mức]`, `/mode [hoi|sua|kehoach|tudong|tatca]`, `/usage`, `/status`, `/rename <tên>`, `/pin`, `/fork`, `/rewind`, `/window`, `/stop`, `/login`, `/terminal`, `/help`.
+  - Lệnh của HARU AI chạy ngay trong app: `/new`, `/clear`, `/model [tên]`, `/effort [mức]`, `/mode [hoi|sua|kehoach|tudong|tatca]`, `/usage`, `/status`, `/rename <tên>`, `/pin`, `/fork`, `/rewind`, `/window`, `/stop`, `/login`, `/terminal`, `/help`.
   - Lệnh của công cụ được gửi cho công cụ đó như gõ trong terminal: của Claude Code (khoảng 96 lệnh và skill, ví dụ `/context`, `/compact`, `/init`, `/code-review`) và của Antigravity (13 lệnh, ví dụ `/compact`, `/plan`, `/browser`, `/goal`). Danh sách lấy từ chính công cụ.
-  - Codex: `/review [điều cần xem]` (xem lại thay đổi chưa commit), `/compact`, `/init` (tạo AGENTS.md), `/diff`, và các skill của Codex trong thư mục (gõ `/tên-skill việc cần làm`). AI Desk chuyển chúng thành yêu cầu tương ứng của Codex.
+  - Codex: `/review [điều cần xem]` (xem lại thay đổi chưa commit), `/compact`, `/init` (tạo AGENTS.md), `/diff`, và các skill của Codex trong thư mục (gõ `/tên-skill việc cần làm`). HARU AI chuyển chúng thành yêu cầu tương ứng của Codex.
 - Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo và biểu tượng nháy trên thanh tác vụ.
 
 ## Tài khoản
 
-Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài khoản và cài đặt → Đăng nhập…** mở cửa sổ đăng nhập riêng của công cụ (`claude auth login`, `codex login`, `agy acp --login`), bạn tự đăng nhập ở đó. AI Desk không đọc, không lưu mật khẩu hay token.
+Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài khoản và cài đặt → Đăng nhập…** mở cửa sổ đăng nhập riêng của công cụ (`claude auth login`, `codex login`, `agy acp --login`), bạn tự đăng nhập ở đó. HARU AI không đọc, không lưu mật khẩu hay token.
 
 ## Không có
 
@@ -67,12 +69,12 @@ Kết nối claude.ai (Gmail, Drive, Notion, GitHub…), MCP, plugin, skill, CLA
 - Codex: `codex app-server` (JSON-RPC, giao thức của app Codex), một tiến trình chung cho mọi luồng Codex.
 - Antigravity: `agy acp` (Agent Client Protocol), một tiến trình chung.
 - Mã: `src/main/engines/*.js` (ba bộ điều khiển), `src/main/main.js` (cửa sổ, lưu luồng), `src/renderer/` (giao diện), `src/shared/reduce.js` (gom sự kiện thành nội dung luồng).
-- Dữ liệu luồng: `%APPDATA%\AI Desk\threads\*.json`.
+- Dữ liệu luồng: `%APPDATA%\HARU AI\threads\*.json`.
 
 ## Phát triển
 
 - Chạy thử từ mã: `npx electron .`
 - Đóng gói lại: `dong_goi.cmd`
 - Thử một bộ điều khiển không cần cửa sổ: `node tests/engine_smoke.js <claude|codex|agy> <model> <effort> "<việc>"`
-- Tự thử trong app (cho người phát triển): thêm `--test-data=<thư mục>` để bài thử dùng dữ liệu riêng (không đụng luồng thật, chạy được cả khi AI Desk đang mở); `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
+- Tự thử trong app (cho người phát triển): thêm `--test-data=<thư mục>` để bài thử dùng dữ liệu riêng (không đụng luồng thật, chạy được cả khi HARU AI đang mở); `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
 - `probes/`: bản ghi dò giao thức (`codex_schema`, `codex_ts` sinh từ `codex app-server generate-*`).

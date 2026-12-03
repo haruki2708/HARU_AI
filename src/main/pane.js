@@ -1,4 +1,4 @@
-// The right-hand pane of an AI Desk window: a small browser (WebContentsView) that shows web pages and local files
+// The right-hand pane of an HARU AI window: a small browser (WebContentsView) that shows web pages and local files
 // (HTML, PDF, images, text). The window draws the pane's frame and address bar and reports where the page area is;
 // the page itself is a native view laid over that area. One pane per window, with its own storage partition.
 const { BrowserWindow, WebContentsView, ipcMain, shell } = require('electron');
@@ -215,7 +215,7 @@ async function browserTool(win, tool, args) {
           wc.debugger.detach();
           return { content: [{ type: 'image', data: shot.data, mimeType: 'image/jpeg' }, { type: 'text', text: wc.getTitle() + '\n' + wc.getURL() }] };
         } catch { try { wc.debugger.detach(); } catch {} }
-        return error('The pane cannot be pictured right now (the AI Desk window is hidden or minimized). Use read_page instead.');
+        return error('The pane cannot be pictured right now (the HARU AI window is hidden or minimized). Use read_page instead.');
       }
       const s = img.getSize(); if (s.width > 1280) img = img.resize({ width: 1280 });
       return { content: [{ type: 'image', data: img.toJPEG(70).toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: wc.getTitle() + '\n' + wc.getURL() }] };
@@ -234,7 +234,7 @@ function startToolServer() {
       if (req.token !== TOKEN) res = error('Not allowed.');
       else {
         const win = resolveWin(req.thread);
-        if (!win || win.isDestroyed()) res = error('No AI Desk window is open.');
+        if (!win || win.isDestroyed()) res = error('No HARU AI window is open.');
         else { try { res = await browserTool(win, req.tool, req.args || {}); } catch (e) { res = error(String(e && e.message || e)); } }
       }
       sock.end(JSON.stringify(res) + '\n');

@@ -56,7 +56,7 @@ async function renderScheduled(box) {
   const add = el('button', 'btn primary'); add.append(icon('plus', 15), el('span', '', tr('Việc mới')));
   add.onclick = () => { const d = S.settings.defaults; TASKS.editing = { name: '', engine: d.engine || 'claude', model: d.models[d.engine || 'claude'] || '', effort: '', mode: 'edits', cwd: d.cwd || S.settings.folders[0] || '', prompt: '', schedule: { type: 'daily', time: '08:00', days: [1, 2, 3, 4, 5] }, enabled: true }; renderPage(); };
   head.append(add); box.append(head);
-  box.append(el('div', 'hint', tr('Đến giờ, AI Desk mở một luồng mới và gửi lời nhắn bạn đặt. Chỉ chạy khi AI Desk đang mở; việc bị lỡ trong ngày sẽ chạy khi bạn mở lại app. Ở chế độ "Hỏi trước khi làm", việc sẽ dừng chờ bạn cho phép.')));
+  box.append(el('div', 'hint', tr('Đến giờ, HARU AI mở một luồng mới và gửi lời nhắn bạn đặt. Chỉ chạy khi HARU AI đang mở; việc bị lỡ trong ngày sẽ chạy khi bạn mở lại app. Ở chế độ "Hỏi trước khi làm", việc sẽ dừng chờ bạn cho phép.')));
   if (TASKS.editing) box.append(taskForm(TASKS.editing));
   if (!TASKS.list) { TASKS.list = await desk.invoke('tasks:list'); return renderPage(); }
   const tl = el('div', 'proj-threads');

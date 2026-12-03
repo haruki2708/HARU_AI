@@ -43,7 +43,7 @@ function prettyCommand(cmd) {
 }
 
 // One line saying what a tool call does, for the card title.
-// AI Desk's browser tools (src/mcp/browser.js), whatever prefix the engine adds (mcp__aidesk_browser__click…).
+// HARU AI's browser tools (src/mcp/browser.js), whatever prefix the engine adds (mcp__aidesk_browser__click…).
 const BROWSER_TITLE = {
   navigate: (a) => T('Trình duyệt: mở {0}', a.url || ''), read_page: () => T('Trình duyệt: đọc trang'), click: (a) => T('Trình duyệt: bấm [{0}]', a.ref),
   type: (a) => T('Trình duyệt: gõ "{0}"', String(a.text || '').slice(0, 50)), press_key: (a) => T('Trình duyệt: nhấn {0}', a.key || ''),

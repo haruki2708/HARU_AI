@@ -1,6 +1,6 @@
 // Token usage from the tools' own session logs, summed per day, tool and model. Run as a separate process
 // (Electron as Node) so reading gigabytes never blocks the window:
-//   AI Desk.exe costscan.js <cache.json>         (ELECTRON_RUN_AS_NODE=1)
+//   HARU AI.exe costscan.js <cache.json>         (ELECTRON_RUN_AS_NODE=1)
 // Claude Code: ~/.claude/projects/**/*.jsonl, one line per content block of a response, each repeating the response's
 //   usage, so a response counts once by message id + request id. Subagent transcripts are real usage and count too.
 // Codex: ~/.codex/sessions/**/rollout-*.jsonl, a token_count event per model request (last_token_usage) and the model

@@ -1,12 +1,12 @@
-// MCP server (stdio, no dependencies) giving a model the browser pane of the AI Desk window the owner is looking at.
-// Each tool call goes to the AI Desk main process over a named pipe (AIDESK_PIPE, checked with AIDESK_TOKEN), which
-// acts only inside that pane (main/pane.js). Run with Electron as Node: ELECTRON_RUN_AS_NODE=1 "AI Desk.exe" browser.js
+// MCP server (stdio, no dependencies) giving a model the browser pane of the HARU AI window the owner is looking at.
+// Each tool call goes to the HARU AI main process over a named pipe (AIDESK_PIPE, checked with AIDESK_TOKEN), which
+// acts only inside that pane (main/pane.js). Run with Electron as Node: ELECTRON_RUN_AS_NODE=1 "HARU AI.exe" browser.js
 const net = require('node:net');
 
 const PIPE = process.env.AIDESK_PIPE, TOKEN = process.env.AIDESK_TOKEN, THREAD = process.env.AIDESK_THREAD || '';
 const REF = { type: 'integer', description: 'The element number from read_page, e.g. 12 for [12 button "Send"]' };
 const TOOLS = [
-  { name: 'navigate', description: 'Open a web address (or a local file path) in the browser pane of AI Desk, which the user sees beside the chat. Returns the title and address once loaded.',
+  { name: 'navigate', description: 'Open a web address (or a local file path) in the browser pane of HARU AI, which the user sees beside the chat. Returns the title and address once loaded.',
     inputSchema: { type: 'object', properties: { url: { type: 'string', description: 'https://… address, a site name, or a file path' } }, required: ['url'] } },
   { name: 'read_page', description: 'Read the page in the browser pane as text. Links, buttons and fields are marked [number kind "label"]; use the number as ref for click and type. Call it again after the page changes.',
     inputSchema: { type: 'object', properties: { max_chars: { type: 'integer', description: 'Longest text to return (default 20000)' } } } },
@@ -26,10 +26,10 @@ function callDesk(tool, args) {
     const sock = net.connect(PIPE);
     let buf = '', done = false;
     const finish = (r) => { if (done) return; done = true; try { sock.destroy(); } catch {} resolve(r); };
-    const timer = setTimeout(() => finish({ isError: true, content: [{ type: 'text', text: 'AI Desk did not answer in time.' }] }), 90000);
+    const timer = setTimeout(() => finish({ isError: true, content: [{ type: 'text', text: 'HARU AI did not answer in time.' }] }), 90000);
     sock.on('connect', () => sock.write(JSON.stringify({ token: TOKEN, thread: THREAD, tool, args: args || {} }) + '\n'));
     sock.on('data', (d) => { buf += d.toString('utf8'); const i = buf.indexOf('\n'); if (i >= 0) { clearTimeout(timer); try { finish(JSON.parse(buf.slice(0, i))); } catch (e) { finish({ isError: true, content: [{ type: 'text', text: e.message }] }); } } });
-    sock.on('error', (e) => { clearTimeout(timer); finish({ isError: true, content: [{ type: 'text', text: 'AI Desk is not reachable: ' + e.message }] }); });
+    sock.on('error', (e) => { clearTimeout(timer); finish({ isError: true, content: [{ type: 'text', text: 'HARU AI is not reachable: ' + e.message }] }); });
   });
 }
 
