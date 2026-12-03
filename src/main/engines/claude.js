@@ -239,6 +239,8 @@ class ClaudeEngine {
     const acc = this.thread.account || 'main', ukey = acc === 'main' ? 'claude' : 'claude:' + acc;
     const cur = this.shared.usage[ukey];
     if (!cur || !cur.plan) this.shared.setUsageData(ukey, U.fromClaudeEvent(info));
+    // The figures moved during this turn: read the full limits again (per-model rows included) a few seconds later.
+    else if (this.shared.usageSoon) this.shared.usageSoon('claude', acc);
     // Nearly or fully used up (and no paid extra usage covering it): say so in the thread, once per window and reset.
     if ((info.status === 'allowed_warning' || info.status === 'rejected') && !info.isUsingOverage) {
       const key = acc + '|' + info.status + '|' + (info.rateLimitType || '') + '|' + (info.resetsAt || '');

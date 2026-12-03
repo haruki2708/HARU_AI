@@ -75,6 +75,12 @@ const shared = {
   // A quiet refresh a few seconds after a turn (only Antigravity needs a separate process for it).
   browserSpec(threadId) { return Pane.toolSpec(threadId, BROWSER_MCP); },
   accountEnv(engine, id) { return Accounts.env(settings, engine, id); },
+  // Read one account again shortly (Claude says during a turn that its usage moved).
+  usageSoon(engine, account) {
+    const k = Accounts.key(engine, account);
+    clearTimeout(this.usageTimers[k]);
+    this.usageTimers[k] = setTimeout(() => fetchUsage(engine, account).catch(() => {}), 5000);
+  },
   refreshUsage(engine) {
     clearTimeout(this.usageTimers[engine]);
     this.usageTimers[engine] = setTimeout(() => fetchUsage(engine), 4000);
@@ -128,13 +134,49 @@ function publicShared() {
   return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), commands: Object.assign({ claude: [], agy: AGY_FALLBACK_COMMANDS, codex: CODEX_COMMANDS }, shared.commands),
     accounts: shared.accounts, usage: shared.usage };
 }
+// ---------- usage kept current ----------
+// The tools' own apps show their limits live; usage spent elsewhere (a terminal, the tools' apps, another session)
+// shows here only when read again. Reading costs nothing (no model call), so every account is read again every minute
+// while a HARU AI window is in front and every 5 minutes behind; Codex every 3 minutes in front and, behind, only
+// while its server runs anyway (starting one is a process). Off with Settings > Appearance > live limits.
+const USAGE_EVERY = { front: 60 * 1000, back: 5 * 60 * 1000, codexFront: 3 * 60 * 1000 };
+const usageAt = {}; // account key -> last read
+let usageBusy = false;
+async function usageTick() {
+  if (usageBusy || (settings.ui || {}).liveUsage === false) return;
+  usageBusy = true;
+  try {
+    const front = !!BrowserWindow.getFocusedWindow() || !!(TEST_DATA && process.env.HARU_USAGE_FRONT); // test runs never have focus
+    for (const engine of ['claude', 'agy', 'codex']) {
+      if (!settings.paths[engine]) continue;
+      for (const a of Accounts.list(settings, engine)) {
+        const k = Accounts.key(engine, a.id);
+        let every = front ? USAGE_EVERY.front : USAGE_EVERY.back;
+        if (engine === 'codex') {
+          const h = hubFor('codex', a.id); const running = !!(h.rpc && !h.rpc.io.exited);
+          if (!front && !running) continue;
+          if (front && !running) every = USAGE_EVERY.codexFront;
+        }
+        if (Date.now() - (usageAt[k] || 0) < every) continue;
+        try { await fetchUsage(engine, a.id); } catch {}
+      }
+    }
+  } finally { usageBusy = false; }
+}
 // Every account of the tool, or only `account`. Each account's figures are kept under Accounts.key (claude, claude:<id>).
 async function fetchUsage(engine, account) {
   const accs = Accounts.list(settings, engine).filter((a) => !account || a.id === account);
   await Promise.all(accs.map(async (a) => {
     let data;
+    usageAt[Accounts.key(engine, a.id)] = Date.now();
+    if (TEST_DATA && process.env.HARU_USAGE_LOG) try { fs.appendFileSync(process.env.HARU_USAGE_LOG, new Date().toISOString().slice(11, 19) + ' ' + Accounts.key(engine, a.id) + '\n'); } catch {}
     if (engine === 'claude') data = await Usage.claudeUsage(settings.paths.claude, DATA, Accounts.env(settings, 'claude', a.id));
-    else if (engine === 'codex') { const h = hubFor('codex', a.id); data = await Usage.codexUsage(h); h.lastActive = Date.now(); if (a.id === 'main') lastActive.codex = Date.now(); }
+    else if (engine === 'codex') {
+      const h = hubFor('codex', a.id); const wasRunning = !!(h.rpc && !h.rpc.io.exited);
+      data = await Usage.codexUsage(h);
+      // Started only to read the limits: stop it again (a Codex server per account would otherwise stay in memory).
+      if (!wasRunning && h.idle()) { try { h.stop(); } catch {} }
+    }
     else data = await Usage.agyUsage(settings.paths.agy);
     shared.setUsageData(Accounts.key(engine, a.id), data);
   }));
@@ -970,6 +1012,7 @@ else {
       }
     }
     createWindow();
+    setInterval(usageTick, 15000); setTimeout(usageTick, 3000);
     // The other accounts' limits once at start (no model call), so the limit bar knows which are signed in and free.
     setTimeout(() => { for (const e of Accounts.MULTI) for (const a of Accounts.list(settings, e).slice(1)) fetchUsage(e, a.id).catch(() => {}); }, 8000);
     setInterval(sweep, 60 * 1000);

@@ -89,7 +89,7 @@ function renderUsagePage(box) {
   if (S.usageTab === 'cost') return renderCostTab(box);
   const again = el('button', 'btn small'); again.textContent = tr('Làm mới tất cả'); again.onclick = () => loadUsage(USAGE_ORDER);
   const row = el('div', 'cost-bar'); row.append(el('span', 'grow'), again); box.append(row);
-  box.append(el('div', 'hint', tr('Giới hạn của từng tài khoản, đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật sau mỗi lượt làm việc.')));
+  box.append(el('div', 'hint', tr('Giới hạn của từng tài khoản, đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật mỗi phút khi HARU AI ở phía trước (Codex 3 phút, 5 phút khi ở nền), kể cả phần bạn dùng ở terminal hay app khác.')));
   for (const e of USAGE_ORDER) for (const acc of accountsOf(e)) {
     const k = accKey(e, acc.id), many = accountsOf(e).length > 1;
     const u = (S.shared.usage || {})[k];
@@ -490,6 +490,10 @@ function renderAppearance(body) {
   r.oninput = () => document.documentElement.style.setProperty('--veil', r.value);
   r.onchange = () => saveUi({ bg: { dim: Number(r.value) } });
   dimRow.append(r); body.append(dimRow);
+  body.append(el('h4', '', tr('Hạn mức')));
+  { const lab = el('label', 'check'); const c = el('input'); c.type = 'checkbox'; c.checked = (S.settings.ui || {}).liveUsage !== false;
+    c.onchange = () => saveUi({ ui: { liveUsage: c.checked } });
+    lab.append(c, el('span', '', tr('Tự cập nhật hạn mức (mỗi phút khi HARU AI ở phía trước, 5 phút khi ở nền; không tốn lượt dùng)'))); body.append(lab); }
   body.append(el('h4', '', tr('Thanh bên')));
   body.append(el('div', 'hint', tr('Chọn mục hiện ở thanh bên.')));
   const hidden = new Set(((S.settings.ui || {}).hiddenNav) || []);

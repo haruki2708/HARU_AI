@@ -178,7 +178,7 @@
     "Bỏ thư mục khỏi danh sách (không xoá gì trên ổ đĩa)": "Remove the folder from the list (nothing on disk is deleted)",
     "Chưa có luồng nào trong dự án này.": "No threads in this project yet.",
     "Làm mới tất cả": "Refresh all",
-    "Giới hạn của từng tài khoản, đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật sau mỗi lượt làm việc.": "Each account's limits, read straight from each tool without using any quota. Updated after every turn.",
+    "Giới hạn của từng tài khoản, đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật mỗi phút khi HARU AI ở phía trước (Codex 3 phút, 5 phút khi ở nền), kể cả phần bạn dùng ở terminal hay app khác.": "Each account’s limits, read straight from each tool, using no quota. Kept current every minute while HARU AI is in front (Codex every 3 minutes, every 5 minutes behind), including what you use in a terminal or the tools’ own apps.",
     "Đang đọc…": "Reading…",
     "Cập nhật {0}": "Updated {0}",
     "Làm mới {0}": "Refresh {0}",
@@ -505,7 +505,9 @@
     "Một thư mục CODEX_HOME đã đăng nhập sẵn, ví dụ C:\\Users\\<bạn>\\.codex-accountA": "A CODEX_HOME folder that is already signed in, e.g. C:\\Users\\<you>\\.codex-accountA",
     "Một thư mục CLAUDE_CONFIG_DIR đã đăng nhập sẵn": "A CLAUDE_CONFIG_DIR folder that is already signed in",
     "{0}/5 tài khoản": "{0}/5 accounts",
-    "Tài khoản này chưa đăng nhập. Vào Cài đặt → Tài khoản và bấm Đăng nhập ở dòng của nó.": "This account is not signed in. Go to Settings → Accounts and click Sign in on its row."
+    "Tài khoản này chưa đăng nhập. Vào Cài đặt → Tài khoản và bấm Đăng nhập ở dòng của nó.": "This account is not signed in. Go to Settings → Accounts and click Sign in on its row.",
+    "Hạn mức": "Limits",
+    "Tự cập nhật hạn mức (mỗi phút khi HARU AI ở phía trước, 5 phút khi ở nền; không tốn lượt dùng)": "Keep limits current (every minute while HARU AI is in front, every 5 minutes behind; uses no quota)"
   };
   let lang = 'vi';
   function setLang(l) { lang = l === 'en' ? 'en' : 'vi'; }

@@ -453,8 +453,11 @@ desk.on('thread:meta', (sum) => {
 desk.on('debug:open', (id) => { desk.invoke('init').then((r) => { for (const x of r.threads) S.threads.set(x.id, x); openThread(id); }); });
 desk.on('shared', (sh) => {
   S.shared = sh; if (S.current) syncComposer(true); renderUsage();
-  if (!$('settings').classList.contains('hidden')) renderSettings();
-  if (S.view === 'page' && S.page && S.page.name === 'usage') renderPage();
+  // New figures arrive every minute: never redraw under the owner's typing, and keep the page where it was scrolled.
+  const ae = document.activeElement;
+  const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+  if (!$('settings').classList.contains('hidden') && !(typing && $('settings').contains(ae))) renderSettings();
+  if (S.view === 'page' && S.page && S.page.name === 'usage' && !(typing && $('pageView').contains(ae))) { const st = $('pageView').scrollTop; renderPage(); $('pageView').scrollTop = st; }
   sidebarSoon();
 });
 function isNearBottom() { const s = $('scroller'); return s.scrollHeight - s.scrollTop - s.clientHeight < 160; }
