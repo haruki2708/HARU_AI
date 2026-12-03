@@ -6,6 +6,11 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
 
 ## Dùng
 
+- **Bố cục**: cột trái có Luồng mới, Tìm kiếm (Ctrl+K, tìm cả trong nội dung), Dự án, Mức dùng và chi phí, Thêm (Tài khoản, Giao diện và ngôn ngữ, Lệnh /, Sửa thanh bên); dưới đó là các luồng đã ghim và các luồng theo ngày (Hôm nay, Hôm qua, từng ngày trong tuần, 30 ngày qua, Cũ hơn). Nút ⟨ ⟩ (Alt + ← / →) quay lại, tiến tới; nút trên cùng bên trái ẩn thanh bên. Rê chuột lên một luồng, bấm ⋯ để đổi tên, ghim, tách nhánh, mở cửa sổ riêng, xuất Markdown, xoá.
+- **Thanh trên**: tên dự án / tên luồng (bấm tên dự án để mở trang dự án, bấm ⌄ để mở tuỳ chọn luồng), nút **Xuất** lưu cuộc trò chuyện thành file Markdown.
+- **Dự án**: mỗi thư mục làm việc là một dự án; trang dự án có các luồng của nó, Luồng mới, Phiên làm ngoài AI Desk, Mở thư mục.
+- **Giao diện và ngôn ngữ** (Thêm → Giao diện và ngôn ngữ): Tiếng Việt hoặc English, hình nền (ảnh mặc định, ảnh khác của bạn, hoặc tắt), độ tối của hình nền, mục nào hiện ở thanh bên. Tin nhắn đã có trong luồng giữ nguyên ngôn ngữ lúc viết.
+- **Nút mic**: nhấn Win + H để nói, Windows gõ chữ vào ô chat.
 - **Luồng mới** (Ctrl+N): chọn thư mục làm việc, công cụ, model, mức suy nghĩ, chế độ quyền rồi gõ việc. Enter gửi, Shift+Enter xuống dòng.
 - **Đính kèm**: kéo thả tệp hoặc ảnh vào cửa sổ, dán ảnh (Ctrl+V), hoặc bấm ＋. Ảnh được gửi cho model xem; tệp khác được báo bằng đường dẫn.
 - **Đang chạy**: nút ■ (hoặc Esc) để dừng. Gõ thêm rồi gửi khi máy đang làm: Codex nhận ngay vào việc đang làm; Claude và Antigravity làm lời đó ngay sau khi lượt hiện tại xong.

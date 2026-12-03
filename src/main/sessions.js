@@ -8,6 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const Reduce = require('../shared/reduce');
 const C = require('./engines/common');
+const T = require('../shared/i18n').tr;
 
 const LIST_LIMIT = 40;
 // A Claude session written to this recently may still be open in a terminal (an integrator or lane session).
@@ -79,7 +80,7 @@ function importClaude(cwd, id) {
   } else text = fs.readFileSync(file, 'utf8');
   const thread = { items: [] }; let model = '';
   const apply = (ev) => Reduce.apply(thread, ev);
-  if (st.size > TAIL) apply({ t: 'notice', message: 'Phiên rất dài (' + Math.round(st.size / 1048576) + ' MB): chỉ hiện phần cuối. Claude Code vẫn nhớ cả phiên.' });
+  if (st.size > TAIL) apply({ t: 'notice', message: T('Phiên rất dài ({0} MB): chỉ hiện phần cuối. Claude Code vẫn nhớ cả phiên.', Math.round(st.size / 1048576)) });
   for (const line of text.split('\n')) {
     let m; try { m = JSON.parse(line); } catch { continue; }
     if (m.isSidechain) continue; // subagents' own transcripts
@@ -119,11 +120,11 @@ function codexItemEvents(item, apply) {
       apply({ t: 'tool_update', id: item.id, status: item.exitCode ? 'error' : 'done', output: item.aggregatedOutput || '' }); return;
     case 'fileChange': {
       const diff = (item.changes || []).map((c) => ({ path: c.path, unified: c.diff, kind: c.kind && c.kind.type }));
-      apply({ t: 'tool', id: item.id, kind: 'edit', title: 'Sửa ' + (item.changes || []).map((c) => path.basename(c.path)).join(', '), diff });
+      apply({ t: 'tool', id: item.id, kind: 'edit', title: T('Sửa {0}', (item.changes || []).map((c) => path.basename(c.path)).join(', ')), diff });
       apply({ t: 'tool_update', id: item.id, status: item.status === 'completed' ? 'done' : 'error' }); return;
     }
     case 'mcpToolCall': apply({ t: 'tool', id: item.id, kind: 'other', title: item.server + ' · ' + item.tool, detail: C.shortJson(item.arguments) }); apply({ t: 'tool_update', id: item.id, status: item.status === 'failed' ? 'error' : 'done' }); return;
-    case 'webSearch': apply({ t: 'tool', id: item.id, kind: 'web', title: 'Tìm trên web: ' + (item.query || '') }); apply({ t: 'tool_update', id: item.id, status: 'done' }); return;
+    case 'webSearch': apply({ t: 'tool', id: item.id, kind: 'web', title: T('Tìm trên web: {0}', item.query || '') }); apply({ t: 'tool_update', id: item.id, status: 'done' }); return;
     case 'plan': if (item.text) apply({ t: 'plan', entries: item.text.split('\n').filter(Boolean).map((x) => ({ text: x, status: '' })) }); return;
   }
 }
@@ -149,7 +150,7 @@ async function listAgy(hub, cwd) {
   const out = []; let cursor;
   for (let page = 0; page < 5; page++) {
     const r = await hub.rpc.request('session/list', cursor ? { cursor } : {});
-    for (const s of r.sessions || []) if (sameDir(s.cwd, cwd)) out.push({ engine: 'agy', id: s.sessionId, title: (s.title || '(không tên)').slice(0, 120), updatedAt: Date.parse(s.updatedAt) || 0 });
+    for (const s of r.sessions || []) if (sameDir(s.cwd, cwd)) out.push({ engine: 'agy', id: s.sessionId, title: (s.title || T('(không tên)')).slice(0, 120), updatedAt: Date.parse(s.updatedAt) || 0 });
     if (!r.nextCursor || out.length >= LIST_LIMIT) break;
     cursor = r.nextCursor;
   }

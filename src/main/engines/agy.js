@@ -3,6 +3,7 @@
 const { pathToFileURL } = require('node:url');
 const { JsonlProcess, RpcPeer } = require('./proc');
 const C = require('./common');
+const T = require('../../shared/i18n').tr;
 
 const MODE_ID = { ask: 'default', edits: 'accept-edits', plan: 'plan', all: 'accept-edits' };
 
@@ -58,7 +59,7 @@ class AgyEngine {
         const caps = this.hub.caps && this.hub.caps.sessionCapabilities || {};
         if (caps.resume) r = await rpc.request('session/resume', Object.assign({ sessionId: id }, base));
         else { this.replaying = true; r = await rpc.request('session/load', Object.assign({ sessionId: id }, base)); }
-      } catch (e) { this.emit({ t: 'notice', message: 'Không mở lại được luồng Antigravity cũ (' + e.message + '). Bắt đầu luồng mới.' }); this.hub.threads.delete(id); id = null; }
+      } catch (e) { this.emit({ t: 'notice', message: T('Không mở lại được luồng {0} cũ ({1}). Bắt đầu luồng mới.', 'Antigravity', e.message) }); this.hub.threads.delete(id); id = null; }
       this.replaying = false;
     }
     if (!id) {
@@ -88,7 +89,7 @@ class AgyEngine {
     return prompt;
   }
   async send(msg) {
-    if (this.busy) { this.queue.push(msg); this.emit({ t: 'notice', message: 'Đã xếp hàng: sẽ gửi khi lượt này xong.' }); return; }
+    if (this.busy) { this.queue.push(msg); this.emit({ t: 'notice', message: T('Đã xếp hàng: sẽ gửi khi lượt này xong.') }); return; }
     this.busy = true; this.turnStart = Date.now(); this.textId = null; this.thinkId = null;
     this.emit({ t: 'status', state: 'running' });
     try {
@@ -96,7 +97,7 @@ class AgyEngine {
       await this._applyOptions(sessionId);
       const r = await this.hub.rpc.request('session/prompt', { sessionId, prompt: this._prompt(msg.text, msg.files) });
       const u = r && r.usage;
-      this._finish(r && r.stopReason === 'cancelled' ? 'Đã dừng.' : (r && r.stopReason === 'refusal' ? 'Model từ chối.' : ''), u ? (u.totalTokens || 0).toLocaleString('vi-VN') + ' token' : '');
+      this._finish(r && r.stopReason === 'cancelled' ? T('Đã dừng.') : (r && r.stopReason === 'refusal' ? T('Model từ chối.') : ''), u ? (u.totalTokens || 0).toLocaleString(require('../../shared/i18n').locale()) + ' token' : '');
     } catch (e) { this._finish('Antigravity: ' + e.message, ''); }
   }
   _finish(error, usage) {
@@ -117,11 +118,11 @@ class AgyEngine {
     this.emit({ t: 'permission_done', reqId, choice: optionId });
   }
   dispose() { if (this.thread.engineSession) this.hub.threads.delete(this.thread.engineSession); }
-  _serverGone(code, tail) { this._finish('Antigravity đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-400), ''); }
+  _serverGone(code, tail) { this._finish(T('{0} đã dừng (mã {1}).', 'Antigravity', code) + ' ' + (tail || '').trim().slice(-400), ''); }
   _permission(p, id) {
     const reqId = 'ag' + id;
     this.permissions.set(reqId, id);
-    const VI = { allow_once: 'Cho phép', allow_always: 'Cho phép luôn', reject_once: 'Từ chối', reject_always: 'Luôn từ chối' };
+    const VI = { allow_once: T('Cho phép'), allow_always: T('Cho phép luôn'), reject_once: T('Từ chối'), reject_always: T('Luôn từ chối') };
     const options = (p.options || []).map((o) => ({ id: o.optionId, label: VI[o.kind] || o.name, kind: o.kind }));
     if (this.thread.mode === 'all') {
       const allow = options.find((o) => o.kind === 'allow_always') || options.find((o) => o.kind === 'allow_once');
@@ -129,7 +130,7 @@ class AgyEngine {
     }
     const tc = p.toolCall || {};
     const diff = this._diff(tc.content);
-    this.emit({ t: 'permission', reqId, title: tc.title || 'Antigravity xin phép', diff, detail: diff ? '' : C.shortJson(tc.rawInput || tc.content || '', 2500), options });
+    this.emit({ t: 'permission', reqId, title: tc.title || T('{0} xin phép', 'Antigravity'), diff, detail: diff ? '' : C.shortJson(tc.rawInput || tc.content || '', 2500), options });
   }
   // Opening a session started elsewhere: session/load replays its history as session/update notifications, which
   // become this thread's items (user chunks are gathered into one message).
@@ -173,7 +174,7 @@ class AgyEngine {
       case 'tool_call': {
         this.textId = null; this.thinkId = null;
         const kind = { execute: 'cmd', edit: 'edit', read: 'read', search: 'search', fetch: 'web', think: 'other', delete: 'edit', move: 'edit' }[u.kind] || 'other';
-        this.emit({ t: 'tool', id: u.toolCallId, kind, title: u.title || u.kind || 'công cụ', detail: C.shortJson(u.rawInput || '', 3000), diff: this._diff(u.content) });
+        this.emit({ t: 'tool', id: u.toolCallId, kind, title: u.title || u.kind || T('công cụ'), detail: C.shortJson(u.rawInput || '', 3000), diff: this._diff(u.content) });
         if (u.status && u.status !== 'pending' && u.status !== 'in_progress') this.emit({ t: 'tool_update', id: u.toolCallId, status: u.status === 'failed' ? 'error' : 'done', output: this._text(u.content) });
         return;
       }

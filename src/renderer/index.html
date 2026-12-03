@@ -7,87 +7,102 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="bg"></div>
 <div id="app">
   <aside id="side">
-    <div class="side-top">
-      <button id="newThread" class="side-btn"><span class="ico">＋</span> Luồng mới</button>
-      <div class="search"><span class="ico">⌕</span><input id="search" placeholder="Tìm luồng…"></div>
+    <div class="side-head">
+      <button id="hideSide" class="icon-btn" data-tr-title="Ẩn thanh bên"></button>
+      <button id="navBack" class="icon-btn" data-tr-title="Quay lại (Alt + ←)"></button>
+      <button id="navFwd" class="icon-btn" data-tr-title="Tiến tới (Alt + →)"></button>
     </div>
+    <nav id="sideNav"></nav>
     <div id="threadList"></div>
-    <div class="side-bottom">
-      <button id="addFolder" class="side-btn"><span class="ico">▣</span> Thêm thư mục dự án</button>
-      <button id="openUsage" class="side-btn"><span class="ico">◔</span> Mức dùng</button>
-      <button id="openSettings" class="side-btn"><span class="ico">⚙</span> Tài khoản và cài đặt</button>
+    <div class="side-foot">
+      <button id="accountBtn" class="account"></button>
+      <button id="openSettings" class="icon-btn" data-tr-title="Cài đặt"></button>
     </div>
   </aside>
   <div id="resizer"></div>
   <main id="main">
     <header id="head">
-      <input id="title" placeholder="Luồng mới" spellcheck="false">
-      <span id="engineBadge" class="badge"></span>
-      <button id="cwdBtn" class="link" title="Thư mục làm việc"></button>
+      <button id="showSide" class="icon-btn hidden" data-tr-title="Hiện thanh bên"></button>
+      <div id="crumbs">
+        <button id="crumbProject" class="crumb"></button>
+        <span id="crumbSep" class="sep">/</span>
+        <input id="title" spellcheck="false">
+        <button id="threadMenuBtn" class="icon-btn small" data-tr-title="Tuỳ chọn luồng"></button>
+        <span id="pageTitle" class="page-title hidden"></span>
+      </div>
       <span class="grow"></span>
-      <button id="winBtn" class="icon-btn" title="Mở luồng này ở cửa sổ riêng (xếp hai cửa sổ cạnh nhau bằng Win + ← / →)">⧉</button>
-      <button id="forkBtn" class="icon-btn" title="Tách nhánh: tạo bản sao luồng này để thử hướng khác (luồng gốc giữ nguyên)">⑂</button>
-      <button id="pinBtn" class="icon-btn" title="Ghim">📌</button>
-      <button id="deleteBtn" class="icon-btn" title="Xoá luồng">🗑</button>
+      <span id="engineBadge" class="badge"></span>
+      <button id="exportBtn" class="pill" data-tr-title="Xuất cuộc trò chuyện ra file Markdown"></button>
     </header>
-    <div id="scroller"><div id="msgs"></div><div id="welcome" class="hidden"></div></div>
-    <div id="composerWrap">
-      <div id="usageBar" class="hidden"></div>
-      <div id="composer">
-        <div id="slash" class="slash hidden"></div>
-        <div id="chips"></div>
-        <textarea id="input" rows="1" placeholder="Hỏi hoặc giao việc…  (Enter gửi · Shift+Enter xuống dòng · / lệnh · @ file · ! chạy lệnh · kéo thả hoặc dán ảnh/tệp)"></textarea>
-        <div class="bar">
-          <button id="attachBtn" class="icon-btn" title="Đính kèm tệp">＋</button>
-          <select id="engineSel" title="Công cụ">
-            <option value="claude">Claude Code</option>
-            <option value="codex">Codex</option>
-            <option value="agy">Antigravity</option>
-          </select>
-          <select id="modelSel" title="Model"></select>
-          <select id="effortSel" title="Mức suy nghĩ"></select>
-          <select id="modeSel" title="Quyền">
-            <option value="ask">Hỏi trước khi làm</option>
-            <option value="edits">Tự sửa file, hỏi lệnh</option>
-            <option value="plan">Chỉ lập kế hoạch</option>
-            <option value="all">Tự duyệt tất cả</option>
-          </select>
-          <button id="chromeBtn" class="toggle" title="Cho Claude điều khiển Chrome qua tiện ích Claude in Chrome (riêng luồng này)">🌐 Chrome</button>
-          <span class="grow"></span>
-          <span id="runState"></span>
-          <button id="sendBtn" class="send" title="Gửi (Enter)">➤</button>
+    <section id="chatView">
+      <div id="scroller"><div id="msgs"></div><div id="welcome" class="hidden"></div></div>
+      <div id="composerWrap">
+        <div id="usageBar" class="hidden"></div>
+        <div id="composer">
+          <div id="slash" class="slash hidden"></div>
+          <div id="chips"></div>
+          <div class="input-row">
+            <textarea id="input" rows="1"></textarea>
+            <button id="sendBtn" class="send"></button>
+          </div>
+          <div class="bar">
+            <button id="attachBtn" class="icon-btn" data-tr-title="Đính kèm tệp"></button>
+            <button id="micBtn" class="icon-btn" data-tr-title="Nói thay vì gõ (Win + H)"></button>
+            <select id="engineSel" data-tr-title="Công cụ">
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+              <option value="agy">Antigravity</option>
+            </select>
+            <select id="modelSel" data-tr-title="Model"></select>
+            <select id="effortSel" data-tr-title="Mức suy nghĩ"></select>
+            <select id="modeSel" data-tr-title="Quyền"></select>
+            <button id="chromeBtn" class="toggle" data-tr-title="Cho Claude điều khiển Chrome qua tiện ích Claude in Chrome (riêng luồng này)">🌐 Chrome</button>
+            <span class="grow"></span>
+            <span id="runState"></span>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
+    <section id="pageView" class="hidden"></section>
   </main>
 </div>
-<div id="drop" class="hidden"><div>Thả tệp vào đây để đính kèm</div></div>
+<div id="drop" class="hidden"><div data-tr="Thả tệp vào đây để đính kèm"></div></div>
 <div id="settings" class="modal hidden">
   <div class="sheet wide">
     <nav class="sheet-nav">
-      <div class="nav-title">Cài đặt</div>
-      <button class="tab" data-tab="usage"><span class="ico">◔</span> Mức dùng</button>
-      <button class="tab" data-tab="accounts"><span class="ico">👤</span> Tài khoản</button>
-      <button class="tab" data-tab="commands"><span class="ico">/</span> Lệnh /</button>
+      <div class="nav-title" data-tr="Cài đặt"></div>
+      <button class="tab" data-tab="accounts"><span class="ico">👤</span> <span data-tr="Tài khoản"></span></button>
+      <button class="tab" data-tab="appearance"><span class="ico">🎨</span> <span data-tr="Giao diện và ngôn ngữ"></span></button>
+      <button class="tab" data-tab="commands"><span class="ico">/</span> <span data-tr="Lệnh /"></span></button>
     </nav>
     <div class="sheet-body">
-      <div class="sheet-head"><h2 id="sheetTitle">Mức dùng</h2><button id="closeSettings" class="icon-btn">✕</button></div>
+      <div class="sheet-head"><h2 id="sheetTitle"></h2><button id="closeSettings" class="icon-btn">✕</button></div>
       <div id="settingsBody"></div>
     </div>
   </div>
 </div>
 <div id="importModal" class="modal hidden">
   <div class="sheet">
-    <div class="sheet-head"><h2 id="importTitle">Phiên đã làm ngoài AI Desk</h2><button id="closeImport" class="icon-btn">✕</button></div>
-    <div class="hint">Các phiên bạn đã làm trong terminal, SpaceVibe Deck hoặc app riêng của từng công cụ, trong thư mục này. Mở ra để xem lại và hỏi tiếp.</div>
+    <div class="sheet-head"><h2 id="importTitle"></h2><button id="closeImport" class="icon-btn">✕</button></div>
+    <div class="hint" data-tr="Các phiên bạn đã làm trong terminal, SpaceVibe Deck hoặc app riêng của từng công cụ, trong thư mục này. Mở ra để xem lại và hỏi tiếp."></div>
     <div id="importList"></div>
   </div>
 </div>
+<div id="searchModal" class="modal top hidden">
+  <div class="sheet search-sheet">
+    <div class="search-box"><span class="ico-s"></span><input id="searchInput" spellcheck="false"></div>
+    <div id="searchResults"></div>
+  </div>
+</div>
+<div id="menu" class="menu hidden"></div>
 <div id="toast" class="hidden"></div>
 <script src="vendor/marked.umd.js"></script>
 <script src="../shared/reduce.js"></script>
+<script src="../shared/i18n.js"></script>
 <script src="app.js"></script>
+<script src="pages.js"></script>
 </body>
 </html>

@@ -47,7 +47,7 @@ class RpcPeer extends EventEmitter {
     this.pending = new Map();
     jsonl.on('message', (m) => this._onMessage(m));
     jsonl.on('exit', (code, tail) => {
-      for (const { reject } of this.pending.values()) reject(new Error('Tiến trình đã thoát (' + code + '). ' + (tail || '').slice(-600)));
+      for (const { reject } of this.pending.values()) reject(new Error('Process exited (' + code + '). ' + (tail || '').slice(-600)));
       this.pending.clear();
       this.emit('exit', code, tail);
     });
@@ -58,14 +58,14 @@ class RpcPeer extends EventEmitter {
     if (m.id !== undefined && this.pending.has(m.id)) {
       const { resolve, reject } = this.pending.get(m.id);
       this.pending.delete(m.id);
-      if (m.error) reject(Object.assign(new Error(m.error.message || 'Lỗi'), { data: m.error }));
+      if (m.error) reject(Object.assign(new Error(m.error.message || 'Error'), { data: m.error }));
       else resolve(m.result);
     }
   }
   request(method, params) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      if (this.io.exited) return reject(new Error('Tiến trình đã thoát'));
+      if (this.io.exited) return reject(new Error('Process exited'));
       this.pending.set(id, { resolve, reject });
       this.io.write({ jsonrpc: '2.0', id, method, params });
     });

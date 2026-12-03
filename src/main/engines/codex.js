@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { JsonlProcess, RpcPeer } = require('./proc');
 const C = require('./common');
+const T = require('../../shared/i18n').tr;
 const U = require('../usage');
 
 // auto: Codex's auto review (approvalsReviewer auto_review) answers approval requests instead of the user.
@@ -61,8 +62,8 @@ class CodexHub {
       this.shared.setCommands('codex', CODEX_COMMANDS.concat(this.skills || []));
       rpc.request('account/read', {}).then((r) => {
         const a = r && (r.account || r);
-        if (a) this.shared.setAccount('codex', [a.type || a.authMode, a.planType, a.email].filter(Boolean).join(' · ') || 'đã đăng nhập');
-        else this.shared.setAccount('codex', 'chưa đăng nhập');
+        if (a) this.shared.setAccount('codex', [a.type || a.authMode, a.planType, a.email].filter(Boolean).join(' · ') || T('đã đăng nhập'));
+        else this.shared.setAccount('codex', T('chưa đăng nhập'));
       }).catch(() => {});
     })();
     return this.ready;
@@ -96,7 +97,7 @@ class CodexEngine {
     let id = t.engineSession;
     if (id) {
       try { await this.hub.rpc.request('thread/resume', Object.assign({ threadId: id }, opts)); }
-      catch (e) { this.emit({ t: 'notice', message: 'Không mở lại được luồng Codex cũ (' + e.message + '). Bắt đầu luồng mới.' }); id = null; }
+      catch (e) { this.emit({ t: 'notice', message: T('Không mở lại được luồng {0} cũ ({1}). Bắt đầu luồng mới.', 'Codex', e.message) }); id = null; }
     }
     if (!id) {
       const r = await this.hub.rpc.request('thread/start', opts);
@@ -189,20 +190,20 @@ class CodexEngine {
   _serverGone(code, tail) {
     if (!this.busy) return;
     this.busy = false;
-    this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: 'Codex đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-400) });
+    this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: T('{0} đã dừng (mã {1}).', 'Codex', code) + ' ' + (tail || '').trim().slice(-400) });
     this.emit({ t: 'status', state: 'idle' });
   }
   _approval(method, p, id) {
     const reqId = 'cx' + id;
     this.permissions.set(reqId, id);
     if (this.thread.mode === 'all') return this.answer(reqId, 'accept');
-    let title = 'Codex xin phép', detail = p.reason || '';
-    if (/commandExecution/.test(method)) { title = 'Chạy lệnh: ' + String(C.prettyCommand(p.command) || '').slice(0, 120); detail = (p.command || '') + (p.cwd ? '\n(trong ' + p.cwd + ')' : '') + (p.reason ? '\n' + p.reason : ''); }
-    else if (/fileChange/.test(method)) title = 'Sửa file' + (p.grantRoot ? ' (cho phép ghi trong ' + p.grantRoot + ')' : '');
-    else if (/permissions/.test(method)) title = 'Codex xin thêm quyền';
+    let title = T('{0} xin phép', 'Codex'), detail = p.reason || '';
+    if (/commandExecution/.test(method)) { title = T('Chạy lệnh: {0}', String(C.prettyCommand(p.command) || '').slice(0, 120)); detail = (p.command || '') + (p.cwd ? '\n' + T('(trong {0})', p.cwd) : '') + (p.reason ? '\n' + p.reason : ''); }
+    else if (/fileChange/.test(method)) title = T('Sửa file') + (p.grantRoot ? ' ' + T('(cho phép ghi trong {0})', p.grantRoot) : '');
+    else if (/permissions/.test(method)) title = T('Codex xin thêm quyền');
     const diff = /fileChange/.test(method) ? this.changes.get(p.itemId) || null : null;
     this.emit({ t: 'permission', reqId, title, detail, diff, options: [
-      { id: 'accept', label: 'Cho phép', kind: 'allow' }, { id: 'acceptForSession', label: 'Cho phép trong cả phiên', kind: 'allow_always' }, { id: 'decline', label: 'Từ chối', kind: 'reject' }] });
+      { id: 'accept', label: T('Cho phép'), kind: 'allow' }, { id: 'acceptForSession', label: T('Cho phép trong cả phiên'), kind: 'allow_always' }, { id: 'decline', label: T('Từ chối'), kind: 'reject' }] });
   }
   _notify(method, p) {
     const item = p.item;
@@ -213,13 +214,13 @@ class CodexEngine {
       case 'item/reasoning/summaryTextDelta': case 'item/reasoning/textDelta': return this.emit({ t: 'thinking', id: p.itemId, delta: p.delta || '' });
       case 'item/commandExecution/outputDelta': return this.emit({ t: 'tool_update', id: p.itemId, append: p.delta || '' });
       case 'thread/name/updated': return p.name && this.emit({ t: 'title', text: p.name });
-      case 'error': if (!p.willRetry) this.emit({ t: 'error', message: 'Codex: ' + (p.error && p.error.message || 'lỗi') }); return;
+      case 'error': if (!p.willRetry) this.emit({ t: 'error', message: 'Codex: ' + (p.error && p.error.message || T('lỗi')) }); return;
       case 'turn/started': if (p.turn && p.turn.id) this.turnId = p.turn.id; return;
       case 'turn/completed': {
         const turn = p.turn || {};
         this.busy = false; this.turnId = null;
         if (this.hub.rpc) this.hub.rpc.request('account/rateLimits/read', {}).then((r) => this.shared.setUsageData('codex', U.fromCodex(r))).catch(() => {});
-        this.emit({ t: 'turn_done', ms: turn.durationMs || C.ms(this.turnStart), error: turn.status === 'failed' ? (turn.error && turn.error.message || 'lỗi') : (turn.status === 'interrupted' ? 'Đã dừng.' : '') });
+        this.emit({ t: 'turn_done', ms: turn.durationMs || C.ms(this.turnStart), error: turn.status === 'failed' ? (turn.error && turn.error.message || T('lỗi')) : (turn.status === 'interrupted' ? T('Đã dừng.') : '') });
         return this.emit({ t: 'status', state: 'idle' });
       }
     }
@@ -234,7 +235,7 @@ class CodexEngine {
       case 'fileChange': {
         const diff = (item.changes || []).map((c) => ({ path: c.path, unified: c.diff, kind: c.kind && c.kind.type }));
         const title = (item.changes || []).map((c) => path.basename(c.path)).join(', ');
-        if (!done) { this.changes.set(item.id, diff); return this.emit({ t: 'tool', id: item.id, kind: 'edit', title: 'Sửa ' + title, diff }); }
+        if (!done) { this.changes.set(item.id, diff); return this.emit({ t: 'tool', id: item.id, kind: 'edit', title: T('Sửa {0}', title), diff }); }
         this.changes.delete(item.id);
         return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'completed' ? 'done' : (item.status === 'inProgress' ? 'running' : 'error'), diff });
       }
@@ -242,12 +243,12 @@ class CodexEngine {
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'other', title: item.server + ' · ' + item.tool, detail: C.shortJson(item.arguments) });
         return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'failed' ? 'error' : 'done', output: C.shortJson(item.result || item.error || '') });
       case 'webSearch':
-        if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'web', title: 'Tìm trên web: ' + (item.query || '') });
-        return this.emit({ t: 'tool_update', id: item.id, status: 'done', title: 'Tìm trên web: ' + (item.query || '') });
+        if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'web', title: T('Tìm trên web: {0}', item.query || '') });
+        return this.emit({ t: 'tool_update', id: item.id, status: 'done', title: T('Tìm trên web: {0}', item.query || '') });
       case 'plan': if (done && item.text) this.emit({ t: 'plan', entries: item.text.split('\n').filter(Boolean).map((x) => ({ text: x, status: '' })) }); return;
       case 'userMessage': return;
-      case 'contextCompaction': if (done) this.emit({ t: 'notice', message: 'Codex đã tóm gọn cuộc trò chuyện.' }); return;
-      case 'enteredReviewMode': if (!done) this.emit({ t: 'notice', message: 'Codex đang xem lại thay đổi…' }); return;
+      case 'contextCompaction': if (done) this.emit({ t: 'notice', message: T('Codex đã tóm gọn cuộc trò chuyện.') }); return;
+      case 'enteredReviewMode': if (!done) this.emit({ t: 'notice', message: T('Codex đang xem lại thay đổi…') }); return;
       case 'exitedReviewMode': if (done && item.review) this.emit({ t: 'text_done', id: item.id, text: item.review }); return;
       default:
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'other', title: item.type });

@@ -3,6 +3,7 @@
 // initialize handshake). Login stays with Claude Code itself: we never read or pass its credentials.
 const { JsonlProcess } = require('./proc');
 const C = require('./common');
+const T = require('../../shared/i18n').tr;
 const U = require('../usage');
 
 // Slash commands as Claude Code lists them (initialize reply, commands_changed): names starting with __ are internal.
@@ -47,11 +48,11 @@ class ClaudeEngine {
     io.on('exit', (code, tail) => {
       if (this.io !== io) return;
       this.io = null;
-      for (const w of this.waiters.values()) w.reject(new Error('Claude Code đã dừng'));
+      for (const w of this.waiters.values()) w.reject(new Error(T('Claude Code đã dừng')));
       this.waiters.clear();
       if (this.busy) {
         this.busy = false; this.pending = 0;
-        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: this.stopping ? 'Đã dừng.' : 'Claude Code đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-500) });
+        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: this.stopping ? T('Đã dừng.') : T('Claude Code đã dừng (mã {0}).', code) + ' ' + (tail || '').trim().slice(-500) });
         this.emit({ t: 'status', state: 'idle' });
       }
     });
@@ -80,7 +81,7 @@ class ClaudeEngine {
     if (!this.io) this._start();
     const id = 'c' + (++this.reqSeq);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.waiters.delete(id); reject(new Error('Claude Code không trả lời')); }, timeoutMs);
+      const timer = setTimeout(() => { this.waiters.delete(id); reject(new Error(T('Claude Code không trả lời'))); }, timeoutMs);
       this.waiters.set(id, { resolve: (r) => { clearTimeout(timer); resolve(r); }, reject: (e) => { clearTimeout(timer); reject(e); } });
       this.io.write({ type: 'control_request', request_id: id, request });
     });
@@ -125,7 +126,7 @@ class ClaudeEngine {
         const waiter = m.response && this.waiters.get(m.response.request_id);
         if (waiter) {
           this.waiters.delete(m.response.request_id);
-          if (m.response.subtype === 'success') waiter.resolve(r || {}); else waiter.reject(new Error(m.response.error || 'lỗi'));
+          if (m.response.subtype === 'success') waiter.resolve(r || {}); else waiter.reject(new Error(m.response.error || T('lỗi')));
           break;
         }
         if (m.response && m.response.request_id === 'init' && r) {
@@ -134,7 +135,7 @@ class ClaudeEngine {
           if (Array.isArray(r.commands)) this.shared.setCommands('claude', commandList(r.commands));
         }
         if (m.response && String(m.response.request_id).startsWith('usage') && m.response.subtype === 'success') this.shared.setUsageData('claude', U.fromClaude(m.response.response));
-        if (m.response && m.response.subtype === 'error' && m.response.request_id !== 'init') this.emit({ t: 'notice', message: 'Claude Code: ' + (m.response.error || 'lỗi') });
+        if (m.response && m.response.subtype === 'error' && m.response.request_id !== 'init') this.emit({ t: 'notice', message: 'Claude Code: ' + (m.response.error || T('lỗi')) });
         break;
       }
       case 'control_request':
@@ -157,8 +158,8 @@ class ClaudeEngine {
         for (const id of this.openText) this.emit({ t: 'text_done', id, text: this.blocks.get(id) || '' });
         this.openText = [];
         const cost = m.total_cost_usd ? '$' + m.total_cost_usd.toFixed(3) : '';
-        const err = m.is_error ? (m.result || m.subtype || 'lỗi') : '';
-        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), usage: cost, error: m.subtype === 'error_during_execution' && !m.result ? 'Đã dừng.' : err });
+        const err = m.is_error ? (m.result || m.subtype || T('lỗi')) : '';
+        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), usage: cost, error: m.subtype === 'error_during_execution' && !m.result ? T('Đã dừng.') : err });
         if (this.pending === 0) { this.busy = false; this.emit({ t: 'status', state: 'idle' }); }
         // Fresh usage after every turn, from this same process (no model call).
         if (this.io) this.io.write({ type: 'control_request', request_id: 'usage' + (++this.reqSeq), request: { subtype: 'get_usage' } });
@@ -208,13 +209,13 @@ class ClaudeEngine {
     const { title } = C.toolTitle(r.tool_name, r.input);
     this.permissions.set(m.request_id, { input: r.input, suggestions: r.permission_suggestions, tool: r.tool_name });
     if (this.thread.mode === 'all') return this.answer(m.request_id, 'once');
-    const options = [{ id: 'once', label: 'Cho phép', kind: 'allow' }];
-    if (r.permission_suggestions && r.permission_suggestions.length) options.push({ id: 'always', label: 'Cho phép trong cả phiên', kind: 'allow_always' });
-    options.push({ id: 'deny', label: 'Từ chối', kind: 'reject' });
+    const options = [{ id: 'once', label: T('Cho phép'), kind: 'allow' }];
+    if (r.permission_suggestions && r.permission_suggestions.length) options.push({ id: 'always', label: T('Cho phép trong cả phiên'), kind: 'allow_always' });
+    options.push({ id: 'deny', label: T('Từ chối'), kind: 'reject' });
     if (r.tool_name === 'ExitPlanMode') {
       options.length = 0;
-      options.push({ id: 'once', label: 'Duyệt kế hoạch, làm đi', kind: 'allow' }, { id: 'deny', label: 'Chưa, sửa tiếp', kind: 'reject' });
-      return this.emit({ t: 'permission', reqId: m.request_id, title: 'Claude xin duyệt kế hoạch', detail: (r.input && r.input.plan) || C.shortJson(r.input, 6000), options });
+      options.push({ id: 'once', label: T('Duyệt kế hoạch, làm đi'), kind: 'allow' }, { id: 'deny', label: T('Chưa, sửa tiếp'), kind: 'reject' });
+      return this.emit({ t: 'permission', reqId: m.request_id, title: T('Claude xin duyệt kế hoạch'), detail: (r.input && r.input.plan) || C.shortJson(r.input, 6000), options });
     }
     // File edits show their change (review before it is applied); commands show the command.
     const diff = C.editDiff(r.tool_name, r.input);
@@ -238,4 +239,4 @@ class ClaudeEngine {
 }
 
 module.exports = { ClaudeEngine, CLAUDE_FALLBACK_MODELS: [
-  { id: 'default', name: 'Mặc định' }, { id: 'opus', name: 'Opus 5.5' }, { id: 'fable', name: 'Fable 5.2' }, { id: 'sonnet', name: 'Sonnet 5.5' }, { id: 'haiku', name: 'Haiku 5.5' }] };
+  { id: 'default', name: 'Default' }, { id: 'opus', name: 'Opus 5.5' }, { id: 'fable', name: 'Fable 5.2' }, { id: 'sonnet', name: 'Sonnet 5.5' }, { id: 'haiku', name: 'Haiku 5.5' }] };

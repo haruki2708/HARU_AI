@@ -1,6 +1,7 @@
 // Helpers shared by the engine adapters.
 const fs = require('node:fs');
 const path = require('node:path');
+const T = require('../../shared/i18n').tr;
 
 const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -48,12 +49,12 @@ function toolTitle(name, input) {
   if (/^mcp__claude-in-chrome__/.test(n)) return { kind: 'web', title: 'Chrome: ' + n.replace('mcp__claude-in-chrome__', '') + (input.url ? ' ' + input.url : '') };
   const file = input.file_path || input.path || input.notebook_path || '';
   if (/^(Bash|PowerShell|shell|exec)/i.test(n)) return { kind: 'cmd', title: input.description || input.command || n };
-  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/i.test(n)) return { kind: 'edit', title: (n === 'Write' ? 'Ghi ' : 'Sửa ') + file };
-  if (/^Read$/i.test(n)) return { kind: 'read', title: 'Đọc ' + file };
-  if (/^(Grep|Glob)$/i.test(n)) return { kind: 'search', title: 'Tìm ' + (input.pattern || '') + (input.path ? ' trong ' + input.path : '') };
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/i.test(n)) return { kind: 'edit', title: (n === 'Write' ? T('Ghi {0}', file) : T('Sửa {0}', file)) };
+  if (/^Read$/i.test(n)) return { kind: 'read', title: T('Đọc {0}', file) };
+  if (/^(Grep|Glob)$/i.test(n)) return { kind: 'search', title: input.path ? T('Tìm {0} trong {1}', input.pattern || '', input.path) : T('Tìm {0}', input.pattern || '') };
   if (/^(WebFetch|WebSearch)$/i.test(n)) return { kind: 'web', title: (input.query || input.url || n) };
-  if (/^(Task|Agent)$/i.test(n)) return { kind: 'agent', title: 'Trợ lý phụ: ' + (input.description || input.subagent_type || '') };
-  if (/^TodoWrite$/i.test(n)) return { kind: 'todo', title: 'Cập nhật danh sách việc' };
+  if (/^(Task|Agent)$/i.test(n)) return { kind: 'agent', title: T('Trợ lý phụ: {0}', input.description || input.subagent_type || '') };
+  if (/^TodoWrite$/i.test(n)) return { kind: 'todo', title: T('Cập nhật danh sách việc') };
   return { kind: 'other', title: n + (file ? ' ' + file : '') };
 }
 
