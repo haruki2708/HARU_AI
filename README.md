@@ -9,10 +9,17 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
 - **Luồng mới** (Ctrl+N): chọn thư mục làm việc, công cụ, model, mức suy nghĩ, chế độ quyền rồi gõ việc. Enter gửi, Shift+Enter xuống dòng.
 - **Đính kèm**: kéo thả tệp hoặc ảnh vào cửa sổ, dán ảnh (Ctrl+V), hoặc bấm ＋. Ảnh được gửi cho model xem; tệp khác được báo bằng đường dẫn.
 - **Đang chạy**: nút ■ (hoặc Esc) để dừng. Gõ thêm rồi gửi khi máy đang làm: Codex nhận ngay vào việc đang làm; Claude và Antigravity làm lời đó ngay sau khi lượt hiện tại xong.
-- **Xin phép**: ở chế độ "Hỏi trước khi làm", mỗi lệnh hoặc lần sửa file hiện một ô với nút Cho phép / Cho phép trong cả phiên / Từ chối. "Tự duyệt tất cả" thì không hỏi.
-- **Chỉ lập kế hoạch**: Claude viết kế hoạch rồi hiện ô "Duyệt kế hoạch, làm đi" / "Chưa, sửa tiếp".
-- **Claude hỏi lựa chọn**: câu hỏi và các lựa chọn hiện thành chữ trong khung chat; bạn gõ câu trả lời (số thứ tự hoặc ý mình).
+- **Xin phép**: ở chế độ "Hỏi trước khi làm", mỗi lệnh hoặc lần sửa file hiện một ô với nút Cho phép / Cho phép trong cả phiên / Từ chối. Lần sửa file hiện luôn phần thay đổi (dòng bỏ đỏ, dòng thêm xanh) để bạn xem trước khi cho phép.
+- **Chế độ quyền**: Hỏi trước khi làm / Tự sửa file, hỏi lệnh / Chỉ lập kế hoạch / **Tự động** (Claude: bộ phân loại của Claude Code tự xét việc nào an toàn thì làm luôn; Codex: "auto review" của Codex duyệt thay bạn; Antigravity không có) / Tự duyệt tất cả.
+- **Chỉ lập kế hoạch**: Claude viết kế hoạch rồi hiện ô "Duyệt kế hoạch, làm đi" / "Chưa, sửa tiếp". Duyệt xong luồng tự về "Hỏi trước khi làm".
+- **Claude hỏi lựa chọn**: hiện thành ô với một nút cho mỗi lựa chọn; bấm là gửi. Câu hỏi chọn nhiều thì bấm các nút rồi "Gửi câu trả lời". Vẫn gõ được câu trả lời khác.
+- **`!` chạy lệnh**: gõ `!` rồi lệnh (ví dụ `!git status`) để chạy ngay trong thư mục làm việc bằng PowerShell, không qua model. Codex tự chạy và nhớ kết quả; với Claude và Antigravity, kết quả được gửi kèm đầu tin nhắn tiếp theo để model biết.
+- **`@` file**: gõ `@` rồi vài chữ của tên file để chọn file trong thư mục làm việc (bỏ qua `.git`, `node_modules`, `build`, `dist`, `.godot`; trong kho git thì theo `.gitignore`).
+- **Tách nhánh** (nút ⑂ trên đầu luồng, hoặc `/fork`): tạo bản sao luồng để thử hướng khác; công cụ nhớ đủ lịch sử, luồng gốc giữ nguyên. Cả ba công cụ.
+- **Hoàn tác file** (chỉ Claude): rê chuột lên một tin nhắn của bạn, bấm "↶ Hoàn tác file từ đây" (hoặc `/rewind` cho tin nhắn gần nhất). App hiện danh sách file sẽ đổi rồi hỏi lại; cuộc trò chuyện giữ nguyên. Dùng điểm lưu file của Claude Code (như Esc Esc trong terminal).
+- **Cửa sổ riêng** (nút ⧉, hoặc `/window`): mở luồng ra cửa sổ riêng không có cột trái; xếp hai cửa sổ cạnh nhau bằng Win + ← / → để xem song song.
 - **Mở lại luồng cũ**: bấm luồng ở cột trái rồi hỏi tiếp, công cụ nhớ cuộc trò chuyện (dùng phiên của chính công cụ).
+- **Phiên làm ngoài AI Desk** (nút ⤓ cạnh tên thư mục ở cột trái, hoặc nút trên màn hình luồng mới): liệt kê các phiên bạn đã làm trong terminal, SpaceVibe Deck hay app riêng của Claude Code, Codex, Antigravity trong thư mục đó; bấm Mở để xem lại và hỏi tiếp. Phiên rất dài chỉ hiện phần cuối (công cụ vẫn nhớ cả phiên). Phiên Claude còn đang mở ở terminal thì Claude Code làm tiếp trên một bản sao.
 - Một luồng giữ một công cụ. Đổi được model, mức suy nghĩ, chế độ quyền giữa chừng.
 - **🌐 Chrome** (chỉ luồng Claude): bật Claude in Chrome (`--chrome`) để Claude điều khiển trình duyệt Chrome qua tiện ích Claude in Chrome đã cài, cùng bộ công cụ như app Claude.
 - **Mức dùng** (cột trái, hoặc gõ `/usage`): mỗi tài khoản một mục, mỗi giới hạn một thanh % đã dùng và giờ làm mới.
@@ -21,18 +28,23 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
   - Codex: giới hạn theo gói (gói miễn phí là 30 ngày), số lượt làm mới miễn phí còn lại.
   - Đọc thẳng từ công cụ, không tốn lượt dùng; tự cập nhật sau mỗi lượt. Thanh nhỏ trên ô nhập tóm tắt mức dùng của công cụ đang dùng (bấm vào để xem chi tiết).
 - **Lệnh /**: gõ `/` trong ô chat để hiện danh sách lệnh (↑ ↓ chọn, Enter hoặc Tab dùng, Esc đóng). Xem hết ở **Tài khoản và cài đặt → Lệnh /** hoặc gõ `/help`.
-  - Lệnh của AI Desk chạy ngay trong app: `/new`, `/clear`, `/model [tên]`, `/effort [mức]`, `/mode [hoi|sua|kehoach|tatca]`, `/usage`, `/rename <tên>`, `/pin`, `/stop`, `/login`, `/terminal`, `/help`.
+  - Lệnh của AI Desk chạy ngay trong app: `/new`, `/clear`, `/model [tên]`, `/effort [mức]`, `/mode [hoi|sua|kehoach|tudong|tatca]`, `/usage`, `/status`, `/rename <tên>`, `/pin`, `/fork`, `/rewind`, `/window`, `/stop`, `/login`, `/terminal`, `/help`.
   - Lệnh của công cụ được gửi cho công cụ đó như gõ trong terminal: của Claude Code (khoảng 96 lệnh và skill, ví dụ `/context`, `/compact`, `/init`, `/code-review`) và của Antigravity (13 lệnh, ví dụ `/compact`, `/plan`, `/browser`, `/goal`). Danh sách lấy từ chính công cụ.
-  - Codex chưa cho danh sách lệnh / qua chế độ này; trong luồng Codex dùng các lệnh của AI Desk.
+  - Codex: `/review [điều cần xem]` (xem lại thay đổi chưa commit), `/compact`, `/init` (tạo AGENTS.md), `/diff`, và các skill của Codex trong thư mục (gõ `/tên-skill việc cần làm`). AI Desk chuyển chúng thành yêu cầu tương ứng của Codex.
 - Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo và biểu tượng nháy trên thanh tác vụ.
 
 ## Tài khoản
 
-Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài khoản và cài đặt → Đăng nhập…** mở cửa sổ đăng nhập riêng của công cụ (`claude auth login`, `codex login`, `agy`), bạn tự đăng nhập ở đó. AI Desk không đọc, không lưu mật khẩu hay token.
+Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài khoản và cài đặt → Đăng nhập…** mở cửa sổ đăng nhập riêng của công cụ (`claude auth login`, `codex login`, `agy acp --login`), bạn tự đăng nhập ở đó. AI Desk không đọc, không lưu mật khẩu hay token.
 
-## Không có (so với app Claude)
+## Không có
 
-Artifacts (trang web chia sẻ), điều khiển Chrome của Claude, chia đôi màn hình, hộp chọn câu trả lời (thay bằng gõ chữ). Kết nối claude.ai (Gmail, Drive, Notion, GitHub…), MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực: Claude Code nạp chúng như khi chạy trong terminal. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
+- So với app Claude: Artifacts (trang web chia sẻ), điều khiển cả máy tính (đã thử làm rồi gỡ vì kém bản chính thức).
+- Claude Code: fast mode (`/fast`; Claude Code không cho bật ở chế độ app khác điều khiển), quay lại cả cuộc trò chuyện tới một tin nhắn (chỉ hoàn tác file được; muốn thử hướng khác thì tách nhánh), các màn hình tương tác của terminal (`/config`, `/mcp`… chỉ in ra chữ).
+- Codex: Codex Cloud (việc chạy trên máy chủ OpenAI), hoàn tác luồng.
+- Antigravity: phần của app IDE (trình soạn code, trang quản lý agent), chạy agent từ xa.
+
+Kết nối claude.ai (Gmail, Drive, Notion, GitHub…), MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực: Claude Code nạp chúng như khi chạy trong terminal. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
 
 ## Cách chạy bên trong
 
@@ -47,5 +59,5 @@ Artifacts (trang web chia sẻ), điều khiển Chrome của Claude, chia đôi
 - Chạy thử từ mã: `npx electron .`
 - Đóng gói lại: `dong_goi.cmd`
 - Thử một bộ điều khiển không cần cửa sổ: `node tests/engine_smoke.js <claude|codex|agy> <model> <effort> "<việc>"`
-- Tự thử trong app (cho người phát triển): `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
+- Tự thử trong app (cho người phát triển): thêm `--test-data=<thư mục>` để bài thử dùng dữ liệu riêng (không đụng luồng thật, chạy được cả khi AI Desk đang mở); `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
 - `probes/`: bản ghi dò giao thức (`codex_schema`, `codex_ts` sinh từ `codex app-server generate-*`).
