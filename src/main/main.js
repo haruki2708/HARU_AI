@@ -647,6 +647,7 @@ ipcMain.handle('accounts:add', async (_e, engine, existing) => {
   settings.accountList = settings.accountList || {};
   settings.accountList[engine] = (settings.accountList[engine] || []).concat([{ id, name: '', home, created: !existing }]);
   saveSettings();
+  fetchUsage(engine, id).catch(() => {});
   return { settings: publicSettings(), id };
 });
 ipcMain.handle('accounts:rename', (_e, engine, id, name) => {
@@ -969,6 +970,8 @@ else {
       }
     }
     createWindow();
+    // The other accounts' limits once at start (no model call), so the limit bar knows which are signed in and free.
+    setTimeout(() => { for (const e of Accounts.MULTI) for (const a of Accounts.list(settings, e).slice(1)) fetchUsage(e, a.id).catch(() => {}); }, 8000);
     setInterval(sweep, 60 * 1000);
     setTimeout(refreshClaudeModels, 2500); // model list and account from the CLI's handshake: no model call, no usage
     const auto = process.argv.find((x) => x.startsWith('--autosend='));

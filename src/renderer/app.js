@@ -517,8 +517,11 @@ function limitBar(it) {
   if (S.current && !S.current.draft && S.current.engine === it.engine && (S.current.account || 'main') === (it.account || 'main')) {
     // Same tool, another account: the session moves along whole, nothing to hand over. Accounts known to be near
     // their own limit (90 %+) are left out.
-    const mates = accountsOf(it.engine).filter((a) => a.id !== (it.account || 'main') && !(((S.shared.usage || {})[accKey(it.engine, a.id)] || {}).rows || []).some((r) => r.used >= 90));
-    for (const a of mates) { const b = el('button', 'btn small primary', tr('Chuyển sang tài khoản {0}', accName(it.engine, a.id))); b.title = tr('Cùng {0}, tài khoản khác: phiên làm việc đi theo nguyên vẹn.', ENGINE_NAME[it.engine]); b.onclick = () => switchAccount(a.id); box.append(b); }
+    // Left out: accounts not signed in or unreadable (an error), and ones near their own limit; unknown ones are offered
+    // but not as the main choice.
+    const usageOf = (a) => (S.shared.usage || {})[accKey(it.engine, a.id)];
+    const mates = accountsOf(it.engine).filter((a) => a.id !== (it.account || 'main') && !(usageOf(a) && usageOf(a).error) && !((usageOf(a) || {}).rows || []).some((r) => r.used >= 90));
+    for (const a of mates) { const b = el('button', 'btn small' + (usageOf(a) ? ' primary' : ''), tr('Chuyển sang tài khoản {0}', accName(it.engine, a.id))); b.title = tr('Cùng {0}, tài khoản khác: phiên làm việc đi theo nguyên vẹn.', ENGINE_NAME[it.engine]); b.onclick = () => switchAccount(a.id); box.append(b); }
     const others = { claude: ['agy', 'codex'], agy: ['claude', 'codex'], codex: ['claude', 'agy'] }[it.engine] || ['agy', 'codex'];
     if (it.status === 'rejected') {
       for (const e of others) { const b = el('button', 'btn small', tr('Chuyển sang {0}', ENGINE_NAME[e])); b.onclick = () => switchEngine(e); box.append(b); }
