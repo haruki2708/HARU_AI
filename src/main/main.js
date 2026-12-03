@@ -26,6 +26,8 @@ const DATA = app.getPath('userData');
 const THREADS = path.join(DATA, 'threads');
 const PASTE = path.join(DATA, 'paste');
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
+const LEDGER = path.join(DATA, 'usage_ledger.jsonl');
+const COST_CACHE = path.join(DATA, 'cost_cache.json');
 fs.mkdirSync(THREADS, { recursive: true });
 fs.mkdirSync(PASTE, { recursive: true });
 
@@ -48,6 +50,12 @@ const shared = {
     const old = this.usage[engine] || {};
     if (!data.error || !old.rows) this.usage[engine] = Object.assign({}, data, { plan: data.plan || old.plan || '', notes: data.notes && data.notes.length ? data.notes : (old.notes || []) });
     send('shared', publicShared());
+  },
+  // Antigravity's token counts per turn (its own logs are not readable), for the cost page.
+  recordUsage(engine, model, u) {
+    if (!u) return;
+    const line = { at: Date.now(), engine, model: model || '?', in: u.in || 0, out: u.out || 0, cr: u.cr || 0, cw5: u.cw5 || 0 };
+    try { fs.appendFileSync(LEDGER, JSON.stringify(line) + '\n'); } catch {}
   },
   // A quiet refresh a few seconds after a turn (only Antigravity needs a separate process for it).
   refreshUsage(engine) {
@@ -274,7 +282,7 @@ async function listFiles(cwd) {
 
 // ---------- IPC ----------
 ipcMain.handle('init', () => ({ settings: publicSettings(), threads: [...threads.values()].map(summary), shared: publicShared() }));
-function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui }; }
+function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui, prices: settings.prices || {}, currency: settings.currency || { code: 'USD', rate: 26000 } }; }
 ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
 ipcMain.handle('thread:create', (_e, opts) => {
   const now = Date.now();
@@ -453,6 +461,46 @@ ipcMain.handle('file:saveCopy', async (_e, f) => {
   fs.copyFileSync(f, r.filePath);
   return r.filePath;
 });
+// ---------- tokens and cost ----------
+// Claude Code and Codex: their session logs, read by costscan.js in its own process (incremental). Antigravity: the
+// ledger AI Desk writes after each turn. Answer: {days: {date: {'engine|model|tier': {in,out,cr,cw5,cw1h,n}}}, at, scanning}.
+let costScan = null;
+function costDays() {
+  let days = {}, at = 0;
+  try { const c = JSON.parse(fs.readFileSync(COST_CACHE, 'utf8')); days = c.days || {}; at = c.at || 0; } catch {}
+  try {
+    for (const line of fs.readFileSync(LEDGER, 'utf8').split('\n')) {
+      if (!line) continue; let u; try { u = JSON.parse(line); } catch { continue; }
+      const d = new Date(u.at); const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const k = u.engine + '|' + u.model + '|std';
+      const day = days[key] || (days[key] = {}); const a = day[k] || (day[k] = { in: 0, out: 0, cr: 0, cw5: 0, cw1h: 0, n: 0 });
+      a.in += u.in; a.out += u.out; a.cr += u.cr; a.cw5 += u.cw5 || 0; a.n += 1;
+    }
+  } catch {}
+  return { days, at, scanning: !!costScan };
+}
+function runCostScan() {
+  if (costScan) return costScan;
+  const script = path.join(__dirname, 'costscan.js').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+  costScan = new Promise((resolve) => {
+    const child = spawn(process.execPath, [script, COST_CACHE], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }), windowsHide: true });
+    let buf = '';
+    child.stdout.on('data', (d) => {
+      buf += d.toString('utf8'); let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { const m = JSON.parse(l); if (m.progress !== undefined) send('cost:progress', m.progress); } catch {} }
+    });
+    child.on('close', () => { costScan = null; send('cost:data', costDays()); resolve(); });
+    child.on('error', () => { costScan = null; resolve(); });
+  });
+  return costScan;
+}
+ipcMain.handle('cost:get', (_e, refresh) => {
+  const data = costDays();
+  if (refresh || Date.now() - data.at > 60000) { runCostScan(); data.scanning = true; }
+  return data;
+});
+ipcMain.handle('prices:set', (_e, prices) => { settings.prices = prices || {}; saveSettings(); return publicSettings(); });
+ipcMain.handle('settings:currency', (_e, cur) => { settings.currency = cur; saveSettings(); return publicSettings(); });
 ipcMain.handle('models:refresh', (_e, engine) => refreshModels(engine));
 ipcMain.handle('usage:get', (_e, engine) => fetchUsage(engine));
 ipcMain.handle('terminal', (_e, engine, kind) => openTerminal(engine, kind));

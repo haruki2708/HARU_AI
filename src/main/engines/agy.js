@@ -97,6 +97,7 @@ class AgyEngine {
       await this._applyOptions(sessionId);
       const r = await this.hub.rpc.request('session/prompt', { sessionId, prompt: this._prompt(msg.text, msg.files) });
       const u = r && r.usage;
+      if (u && this.shared.recordUsage) this.shared.recordUsage('agy', this.applied.model || this.thread.model, { in: u.inputTokens, out: u.outputTokens, cr: u.cachedReadTokens, cw5: u.cachedWriteTokens });
       this._finish(r && r.stopReason === 'cancelled' ? T('Đã dừng.') : (r && r.stopReason === 'refusal' ? T('Model từ chối.') : ''), u ? (u.totalTokens || 0).toLocaleString(require('../../shared/i18n').locale()) + ' token' : '');
     } catch (e) { this._finish('Antigravity: ' + e.message, ''); }
   }

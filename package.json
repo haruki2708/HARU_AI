@@ -28,7 +28,10 @@
     "asar": true,
     "electronDownload": {
       "cache": "D:/AI_DESK/.cache/electron"
-    }
+    },
+    "asarUnpack": [
+      "src/main/costscan.js"
+    ]
   },
   "devDependencies": {
     "electron": "^45.6.0",

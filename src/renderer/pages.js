@@ -77,8 +77,13 @@ async function loadUsage(engines) {
 }
 function renderUsagePage(box) {
   const head = el('div', 'page-head'); head.append(el('h1', '', tr('Mức dùng và chi phí')));
-  const again = el('button', 'btn'); again.textContent = tr('Làm mới tất cả'); again.onclick = () => loadUsage(USAGE_ORDER);
-  head.append(again); box.append(head);
+  S.usageTab = S.usageTab || 'limits';
+  const tabs = el('div', 'seg');
+  for (const [v, label] of [['limits', tr('Giới hạn tài khoản')], ['cost', tr('Token và chi phí')]]) { const b = el('button', 'seg-btn' + (S.usageTab === v ? ' on' : ''), label); b.onclick = () => { S.usageTab = v; renderPage(); }; tabs.append(b); }
+  head.append(tabs); box.append(head);
+  if (S.usageTab === 'cost') return renderCostTab(box);
+  const again = el('button', 'btn small'); again.textContent = tr('Làm mới tất cả'); again.onclick = () => loadUsage(USAGE_ORDER);
+  const row = el('div', 'cost-bar'); row.append(el('span', 'grow'), again); box.append(row);
   box.append(el('div', 'hint', tr('Giới hạn của từng tài khoản, đọc thẳng từ từng công cụ, không tốn lượt dùng. Tự cập nhật sau mỗi lượt làm việc.')));
   for (const e of USAGE_ORDER) {
     const u = (S.shared.usage || {})[e];
@@ -139,6 +144,7 @@ function openMoreMenu(anchor) {
     { icon: 'gear', label: tr('Tài khoản'), run: () => openSettings('accounts') },
     { icon: 'image', label: tr('Giao diện và ngôn ngữ'), run: () => openSettings('appearance') },
     { label: tr('Lệnh /'), run: () => openSettings('commands') },
+    { label: tr('Giá API'), run: () => openSettings('prices') },
     '-',
     { icon: 'edit', label: tr('Sửa thanh bên…'), run: () => openSettings('appearance') },
   ]);
@@ -367,8 +373,9 @@ function renderSettings() {
   const body = $('settingsBody'); body.textContent = '';
   S.tab = S.tab || 'accounts';
   for (const b of document.querySelectorAll('.sheet-nav .tab')) b.classList.toggle('on', b.dataset.tab === S.tab);
-  $('sheetTitle').textContent = { accounts: tr('Tài khoản'), appearance: tr('Giao diện và ngôn ngữ'), commands: tr('Lệnh /') }[S.tab] || '';
+  $('sheetTitle').textContent = { accounts: tr('Tài khoản'), appearance: tr('Giao diện và ngôn ngữ'), commands: tr('Lệnh /'), prices: tr('Giá API') }[S.tab] || '';
   if (S.tab === 'commands') return renderCommandsPanel(body);
+  if (S.tab === 'prices') { if (!COST.data) loadCost(false).then(() => { if (S.tab === 'prices') renderSettings(); }); return renderPricesPanel(body); }
   if (S.tab === 'appearance') return renderAppearance(body);
   const p = S.settings.paths;
   for (const e of ['claude', 'codex', 'agy']) {
@@ -605,6 +612,8 @@ function wire() {
   if (open === 'settings') openSettings('accounts');
   if (open === 'appearance') openSettings('appearance');
   if (open === 'usage') { showPage('usage'); loadUsage(USAGE_ORDER); }
+  if (open === 'cost') { S.usageTab = 'cost'; showPage('usage'); }
+  if (open === 'prices') openSettings('prices');
   if (open === 'projects') showPage('projects');
   if (open === 'search') openSearch();
   if (open === 'more') openMoreMenu(document.querySelector('#sideNav .nav-item:last-child'));
