@@ -234,7 +234,7 @@ desk.on('thread:event', (id, ev) => {
   const key = ev.id !== undefined ? ['id', ev.id] : ev.reqId !== undefined ? ['reqId', ev.reqId] : null;
   if (key) for (let i = t.items.length - 1; i >= 0; i--) if (t.items[i][key[0]] === key[1]) { S.dirty.add(i); break; }
   if (ev.t === 'plan') S.dirty.add(t.items.length - 1);
-  if (!S.frame) S.frame = requestAnimationFrame(flush);
+  if (!S.frame) S.frame = setTimeout(flush, 40);
 });
 function flush() {
   S.frame = 0;

@@ -8,12 +8,14 @@ Mở app: `dist\win-unpacked\AI Desk.exe` (có lối tắt "AI Desk" ngoài màn
 
 - **Luồng mới** (Ctrl+N): chọn thư mục làm việc, công cụ, model, mức suy nghĩ, chế độ quyền rồi gõ việc. Enter gửi, Shift+Enter xuống dòng.
 - **Đính kèm**: kéo thả tệp hoặc ảnh vào cửa sổ, dán ảnh (Ctrl+V), hoặc bấm ＋. Ảnh được gửi cho model xem; tệp khác được báo bằng đường dẫn.
-- **Đang chạy**: nút ■ (hoặc Esc) để dừng. Gõ thêm rồi gửi khi máy đang làm: Claude và Codex nhận ngay, Antigravity xếp hàng tới khi lượt xong.
+- **Đang chạy**: nút ■ (hoặc Esc) để dừng. Gõ thêm rồi gửi khi máy đang làm: Codex nhận ngay vào việc đang làm; Claude và Antigravity làm lời đó ngay sau khi lượt hiện tại xong.
 - **Xin phép**: ở chế độ "Hỏi trước khi làm", mỗi lệnh hoặc lần sửa file hiện một ô với nút Cho phép / Cho phép trong cả phiên / Từ chối. "Tự duyệt tất cả" thì không hỏi.
+- **Chỉ lập kế hoạch**: Claude viết kế hoạch rồi hiện ô "Duyệt kế hoạch, làm đi" / "Chưa, sửa tiếp".
+- **Claude hỏi lựa chọn**: câu hỏi và các lựa chọn hiện thành chữ trong khung chat; bạn gõ câu trả lời (số thứ tự hoặc ý mình).
 - **Mở lại luồng cũ**: bấm luồng ở cột trái rồi hỏi tiếp, công cụ nhớ cuộc trò chuyện (dùng phiên của chính công cụ).
 - Một luồng giữ một công cụ. Đổi được model, mức suy nghĩ, chế độ quyền giữa chừng.
 - Thanh trên ô nhập hiện mức đã dùng của Claude và Codex khi công cụ báo.
-- Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo.
+- Máy chạy xong hoặc chờ cho phép mà cửa sổ không ở trước: Windows hiện thông báo và biểu tượng nháy trên thanh tác vụ.
 
 ## Tài khoản
 
@@ -21,7 +23,7 @@ Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài k
 
 ## Không có (so với app Claude)
 
-Artifacts, kết nối Gmail/Drive… của claude.ai, việc hẹn giờ trên đám mây, chia đôi màn hình. MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
+Artifacts, kết nối Gmail/Drive… của claude.ai, việc hẹn giờ trên đám mây, chia đôi màn hình, hộp chọn câu trả lời (thay bằng gõ chữ). MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
 
 ## Cách chạy bên trong
 

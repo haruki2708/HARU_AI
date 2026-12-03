@@ -9,7 +9,7 @@ const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', all: 'bypass
 class ClaudeEngine {
   constructor(thread, emit, settings, shared) {
     this.thread = thread; this.emit = emit; this.settings = settings; this.shared = shared;
-    this.io = null; this.busy = false; this.turnStart = 0; this.reqSeq = 0;
+    this.io = null; this.busy = false; this.pending = 0; this.turnStart = 0; this.reqSeq = 0;
     this.blocks = new Map(); this.msgId = ''; this.openText = []; this.permissions = new Map();
     this.spawnedWith = null;
   }
@@ -27,14 +27,15 @@ class ClaudeEngine {
   _start() {
     const args = this._args();
     this.spawnedWith = { model: this.thread.model, effort: this.thread.effort, mode: this.thread.mode };
+    this.stopping = false;
     const io = this.io = new JsonlProcess(this.exe(), args, { cwd: this.thread.cwd });
     io.on('message', (m) => this._onMessage(m));
     io.on('exit', (code, tail) => {
       if (this.io !== io) return;
       this.io = null;
       if (this.busy) {
-        this.busy = false;
-        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: 'Claude Code đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-500) });
+        this.busy = false; this.pending = 0;
+        this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), error: this.stopping ? 'Đã dừng.' : 'Claude Code đã dừng (mã ' + code + '). ' + (tail || '').trim().slice(-500) });
         this.emit({ t: 'status', state: 'idle' });
       }
     });
@@ -53,10 +54,18 @@ class ClaudeEngine {
     const { images, others } = C.splitFiles(files);
     const content = [{ type: 'text', text: C.withFileList(text, others) || '(xem ảnh)' }];
     for (const im of images) content.push({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data() } });
+    // A message sent while a turn runs is queued by Claude Code and becomes its own turn (one more `result`).
+    this.pending++;
     if (!this.busy) { this.busy = true; this.turnStart = Date.now(); this.emit({ t: 'status', state: 'running' }); }
     this.io.write({ type: 'user', message: { role: 'user', content } });
   }
-  interrupt() { if (this.io && this.busy) this.io.write({ type: 'control_request', request_id: 'i' + (++this.reqSeq), request: { subtype: 'interrupt' } }); }
+  interrupt() {
+    if (!this.io || !this.busy) return;
+    // With messages still queued, interrupt would only stop the current one: stop the process instead (the session
+    // resumes with --resume on the next message).
+    if (this.pending > 1) { this.stopping = true; const io = this.io; io.kill(); return; }
+    this.io.write({ type: 'control_request', request_id: 'i' + (++this.reqSeq), request: { subtype: 'interrupt' } });
+  }
   answer(reqId, optionId) {
     const req = this.permissions.get(reqId);
     if (!req || !this.io) return;
@@ -70,7 +79,7 @@ class ClaudeEngine {
     this.io.write({ type: 'control_response', response: { subtype: 'success', request_id: reqId, response } });
     this.emit({ t: 'permission_done', reqId, choice: optionId });
   }
-  dispose() { const io = this.io; this.io = null; if (io) io.kill(); this.busy = false; }
+  dispose() { const io = this.io; this.io = null; if (io) io.kill(); this.busy = false; this.pending = 0; }
 
   _onMessage(m) {
     switch (m.type) {
@@ -95,13 +104,14 @@ class ClaudeEngine {
       case 'user': this._toolResults(m.message || {}); break;
       case 'rate_limit_event': this._rateLimit(m.rate_limit_info || {}); break;
       case 'result': {
-        this.busy = false;
+        this.pending = Math.max(0, this.pending - 1);
         for (const id of this.openText) this.emit({ t: 'text_done', id, text: this.blocks.get(id) || '' });
         this.openText = [];
         const cost = m.total_cost_usd ? '$' + m.total_cost_usd.toFixed(3) : '';
         const err = m.is_error ? (m.result || m.subtype || 'lỗi') : '';
         this.emit({ t: 'turn_done', ms: C.ms(this.turnStart), usage: cost, error: m.subtype === 'error_during_execution' && !m.result ? 'Đã dừng.' : err });
-        this.emit({ t: 'status', state: 'idle' });
+        if (this.pending === 0) { this.busy = false; this.emit({ t: 'status', state: 'idle' }); }
+        else this.turnStart = Date.now();
         break;
       }
     }
@@ -142,13 +152,33 @@ class ClaudeEngine {
   }
   _permission(m) {
     const r = m.request;
+    if (r.tool_name === 'AskUserQuestion') return this._askAsText(m);
     const { title } = C.toolTitle(r.tool_name, r.input);
     this.permissions.set(m.request_id, { input: r.input, suggestions: r.permission_suggestions });
     if (this.thread.mode === 'all') return this.answer(m.request_id, 'once');
     const options = [{ id: 'once', label: 'Cho phép', kind: 'allow' }];
     if (r.permission_suggestions && r.permission_suggestions.length) options.push({ id: 'always', label: 'Cho phép trong cả phiên', kind: 'allow_always' });
     options.push({ id: 'deny', label: 'Từ chối', kind: 'reject' });
+    if (r.tool_name === 'ExitPlanMode') {
+      options.length = 0;
+      options.push({ id: 'once', label: 'Duyệt kế hoạch, làm đi', kind: 'allow' }, { id: 'deny', label: 'Chưa, sửa tiếp', kind: 'reject' });
+      return this.emit({ t: 'permission', reqId: m.request_id, title: 'Claude xin duyệt kế hoạch', detail: (r.input && r.input.plan) || C.shortJson(r.input, 6000), options });
+    }
     this.emit({ t: 'permission', reqId: m.request_id, title: (r.display_name || r.tool_name) + ': ' + title, detail: r.input && r.input.command ? r.input.command : C.shortJson(r.input, 2500), options });
+  }
+  // Claude's multiple-choice question: shown as text, the tool is declined so Claude waits for a typed answer.
+  _askAsText(m) {
+    const qs = (m.request.input && m.request.input.questions) || [];
+    const lines = [];
+    for (const q of qs) {
+      lines.push('**' + (q.question || '') + '**');
+      (q.options || []).forEach((o, i) => lines.push((i + 1) + '. ' + (o.label || '') + (o.description ? ' — ' + o.description : '')));
+      lines.push('');
+    }
+    lines.push('_Trả lời bằng cách gõ vào ô chat (ví dụ: số thứ tự hoặc ý của bạn)._');
+    this.emit({ t: 'text_done', id: 'ask-' + m.request_id, text: lines.join('\n') });
+    this.io.write({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { behavior: 'deny',
+      message: 'AI Desk không hiện được hộp chọn. Câu hỏi đã hiện cho người dùng dưới dạng văn bản; dừng lượt này và chờ họ gõ câu trả lời.' } } });
   }
   _rateLimit(info) {
     const w = info.unifiedWindows || {};

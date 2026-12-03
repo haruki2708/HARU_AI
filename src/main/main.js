@@ -96,7 +96,7 @@ function onEvent(t, ev) {
 }
 function notify(t, body) {
   if (!win || win.isFocused()) return;
-  try { new Notification({ title: t.title || 'AI Desk', body, silent: false }).show(); } catch {}
+  try { const n = new Notification({ title: t.title || 'AI Desk', body, silent: false }); n.on('failed', (_e, err) => console.error('notification failed:', err)); n.show(); } catch {}
   win.flashFrame(true);
 }
 function sweep() {
@@ -232,7 +232,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 900, minHeight: 600, backgroundColor: '#1d1d1b', title: 'AI Desk', autoHideMenuBar: true,
     icon: nativeImage.createFromPath(path.join(__dirname, '..', 'renderer', 'icon.png')),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    // backgroundThrottling off: keep the chat and the thread list current while the window is behind others.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
   });
   win.removeMenu();
   const openArg = process.argv.find((x) => x.startsWith('--open='));
@@ -284,17 +285,66 @@ async function autosend(file) {
 }
 let onEventHook = null;
 
+// UI self-test (developer only): --uitest=<json file> {engine, model, cwd, text}: types into the composer, clicks Send,
+// clicks the first Allow button that appears, waits for the turn to end, screenshots, writes the result next to the file.
+async function uitest(file) {
+  const job = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const script = '(' + (async (job) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = { canDrop: desk.canDrop };
+    newDraft(job.cwd);
+    await changeOption('engine', job.engine); await changeOption('model', job.model);
+    if (job.effort) await changeOption('effort', job.effort);
+    $('input').value = job.text; $('input').dispatchEvent(new Event('input'));
+    $('sendBtn').click();
+    if (job.steer) { await sleep(job.steerAfter || 2000); $('input').value = job.steer; $('input').dispatchEvent(new Event('input')); out.runningWhenSteered = $('sendBtn').title; $('sendBtn').click(); }
+    const turns = job.steer ? 2 : 1;
+    for (let i = 0; i < 240; i++) {
+      const b = document.querySelector('.perm .btns button.allow');
+      if (b && !b.disabled) { out.clicked = (out.clicked || 0) + 1; b.click(); }
+      const sum = S.current && !S.current.draft && S.threads.get(S.current.id);
+      if (sum && sum.state === 'running' && S.current.items.filter((x) => x.k === 'turn').length >= 1) out.runningBetweenTurns = true;
+      if (sum && sum.state === 'idle' && S.current.items.filter((x) => x.k === 'turn').length >= turns) { out.done = true; break; }
+      await sleep(500);
+    }
+    out.items = S.current.items.map((x) => x.k + (x.k === 'tool' ? ':' + x.status : '') + (x.k === 'perm' ? ':' + x.choice : ''));
+    await sleep(400);
+    out.sidebarRunning = !!document.querySelector('.dot.run');
+    out.workingShown = !document.getElementById('working').classList.contains('hidden');
+    return out;
+  }).toString() + ')(' + JSON.stringify(job) + ')';
+  const result = await win.webContents.executeJavaScript(script);
+  await new Promise((r) => setTimeout(r, 800));
+  try { const img = await win.webContents.capturePage(); fs.writeFileSync(file.replace(/\.json$/, '.png'), img.toPNG()); } catch {}
+  fs.writeFileSync(file.replace(/\.json$/, '.result.json'), JSON.stringify(result, null, 1));
+  app.quit();
+}
+
 app.setAppUserModelId('local.aidesk');
 if (!app.requestSingleInstanceLock() && !process.argv.some((a) => a.startsWith('--shot='))) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     loadThreads();
+    if (app.isPackaged) {
+      const lnk = path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'AI Desk.lnk');
+      try { shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'update' : 'create', { target: process.execPath, appUserModelId: 'local.aidesk', description: 'Claude Code, Codex, Antigravity trong một cửa sổ' }); } catch {}
+    }
     createWindow();
     setInterval(sweep, 60 * 1000);
     setTimeout(refreshClaudeModels, 2500); // model list and account from the CLI's handshake: no model call, no usage
     const auto = process.argv.find((x) => x.startsWith('--autosend='));
     if (auto) win.webContents.once('did-finish-load', () => setTimeout(() => autosend(auto.slice(11)), 1500));
+    // Developer check: --notifytest=<file> shows one notification and writes whether Windows displayed it.
+    const nt = process.argv.find((x) => x.startsWith('--notifytest='));
+    if (nt) setTimeout(() => {
+      const n = new Notification({ title: 'AI Desk', body: 'Thử thông báo' });
+      const done = (r) => { fs.writeFileSync(nt.slice(13), r); setTimeout(() => app.quit(), 500); };
+      n.on('show', () => done('show')); n.on('failed', (_e, err) => done('failed: ' + err));
+      n.show(); setTimeout(() => done('no event'), 8000);
+    }, 2000);
+    const ui = process.argv.find((x) => x.startsWith('--uitest='));
+    if (ui) win.webContents.once('did-finish-load', () => setTimeout(() => uitest(ui.slice(9)), 2500));
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
