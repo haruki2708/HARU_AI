@@ -11,11 +11,15 @@ function renderPage() {
   const box = $('pageView'); box.textContent = '';
   const inner = el('div', 'page'); box.append(inner);
   const { name, arg } = S.page;
-  const title = { projects: tr('Dự án'), project: base(arg), usage: tr('Mức dùng và chi phí') }[name] || '';
+  const title = { projects: tr('Dự án'), project: base(arg), usage: tr('Mức dùng và chi phí'), artifacts: tr('Artifacts'), scheduled: tr('Việc hẹn giờ'), plugins: tr('Plugin'), connections: tr('Kết nối') }[name] || '';
   $('pageTitle').textContent = title;
   if (name === 'projects') return renderProjects(inner);
   if (name === 'project') return renderProject(inner, arg);
   if (name === 'usage') return renderUsagePage(inner);
+  if (name === 'artifacts') return renderArtifacts(inner);
+  if (name === 'scheduled') return renderScheduled(inner);
+  if (name === 'plugins') return renderPlugins(inner);
+  if (name === 'connections') return renderConnections(inner);
 }
 function allFolders() {
   const out = [...S.settings.folders];
@@ -64,6 +68,7 @@ function renderProject(box, f) {
   }
   if (!list.length) tl.append(el('div', 'hint', tr('Chưa có luồng nào trong dự án này.')));
   box.append(el('h3', '', tr('Luồng')), tl);
+  projectFilesSection(box, f);
 }
 
 // ---------- usage page ----------
@@ -614,6 +619,9 @@ function wire() {
   if (open === 'appearance') openSettings('appearance');
   if (open === 'usage') { showPage('usage'); loadUsage(USAGE_ORDER); }
   if (open === 'cost') { S.usageTab = 'cost'; showPage('usage'); }
+  if (['artifacts', 'scheduled', 'plugins', 'connections'].includes(open)) showPage(open);
+  if (open && open.startsWith('project:')) showPage('project', open.slice(8));
+  if (open === 'task-new') { showPage('scheduled'); setTimeout(() => document.querySelector('#pageView .page-head .btn.primary').click(), 400); }
   if (open === 'prices') openSettings('prices');
   if (open === 'projects') showPage('projects');
   if (open === 'search') openSearch();

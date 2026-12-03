@@ -14,6 +14,7 @@ const { AgyHub, AgyEngine, AGY_FALLBACK_COMMANDS } = require('./engines/agy');
 const Usage = require('./usage');
 const Sessions = require('./sessions');
 const Pane = require('./pane');
+const Extras = require('./extras');
 Pane.setup();
 // The browser tools a thread's AI gets (src/mcp/browser.js, run from outside the app archive).
 const BROWSER_MCP = path.join(__dirname, '..', 'mcp', 'browser.js').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
@@ -293,17 +294,19 @@ async function listFiles(cwd) {
 ipcMain.handle('init', () => ({ settings: publicSettings(), threads: [...threads.values()].map(summary), shared: publicShared() }));
 function publicSettings() { return { paths: settings.paths, folders: settings.folders, defaults: settings.defaults, lang: settings.lang, bg: settings.bg, ui: settings.ui, prices: settings.prices || {}, currency: settings.currency || { code: 'USD', rate: 26000 } }; }
 ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
-ipcMain.handle('thread:create', (_e, opts) => {
+ipcMain.handle('thread:create', (_e, opts) => summary(createThread(opts)));
+function createThread(opts) {
   const now = Date.now();
   const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, chrome: !!opts.chrome && opts.engine === 'claude', browser: opts.browser !== false,
     createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t);
   if (!settings.folders.includes(opts.cwd)) settings.folders.unshift(opts.cwd);
-  settings.defaults = Object.assign(settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
-  settings.defaults.models[t.engine] = t.model; if (t.effort) settings.defaults.efforts[t.engine] = t.effort;
+  if (!opts.keepDefaults) settings.defaults = Object.assign(settings.defaults, { engine: t.engine, mode: t.mode, cwd: t.cwd });
+  if (!opts.keepDefaults) { settings.defaults.models[t.engine] = t.model; if (t.effort) settings.defaults.efforts[t.engine] = t.effort; }
   saveSettings(); saveThread(t, true);
-  return summary(t);
-});
+  return t;
+}
+Extras.setup({ threads, settings: () => settings, saveSettings, send, summary, createThread, sendMessage, hubs });
 ipcMain.handle('thread:update', (_e, id, patch) => {
   const t = threads.get(id); if (!t) return null;
   for (const k of ['title', 'model', 'effort', 'mode', 'pinned', 'chrome', 'browser']) if (patch[k] !== undefined) t[k] = patch[k];
@@ -543,7 +546,10 @@ function createWindow() {
     icon: nativeImage.createFromPath(path.join(__dirname, '..', 'renderer', 'icon.png')),
     // backgroundThrottling off: keep the chat and the thread list current while the window is behind others.
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
+    // A developer test run (--test-data) must not take the owner's keyboard focus or catch their clicks.
+    show: !TEST_DATA, focusable: !TEST_DATA,
   });
+  if (TEST_DATA) { win.showInactive(); win.setIgnoreMouseEvents(true); }
   win.removeMenu();
   const openArg = process.argv.find((x) => x.startsWith('--open='));
   const paneArg = process.argv.find((x) => x.startsWith('--pane='));
@@ -556,11 +562,21 @@ function createWindow() {
   win.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools(); });
   const shot = process.argv.find((a) => a.startsWith('--shot='));
   if (shot) win.webContents.once('did-finish-load', () => setTimeout(async () => {
-    const img = await win.webContents.capturePage(); fs.writeFileSync(shot.slice(7), img.toPNG());
+    try { fs.writeFileSync(shot.slice(7), await capturePng(win.webContents)); } catch (e) { console.error('shot failed:', e.message); }
     const p = Pane.panes.get(win.id);
-    if (p && p.attached) { const pi = await p.view.webContents.capturePage(); fs.writeFileSync(shot.slice(7).replace(/\.png$/i, '_pane.png'), pi.toPNG()); }
+    if (p && p.attached) { try { fs.writeFileSync(shot.slice(7).replace(/\.png$/i, '_pane.png'), await capturePng(p.view.webContents)); } catch (e) { console.error('pane shot failed:', e.message); } }
     app.quit();
   }, Number((process.argv.find((a) => a.startsWith('--shot-delay=')) || '=2500').split('=')[1])));
+}
+
+// A PNG of a page even when its window is behind others (test windows open inactive): the normal capture, or else
+// Chromium's own screenshot through the DevTools protocol.
+async function capturePng(wc) {
+  try { const img = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true }); if (!img.isEmpty()) return img.toPNG(); } catch {}
+  const attached = wc.debugger.isAttached();
+  if (!attached) wc.debugger.attach('1.3');
+  try { const r = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }); return Buffer.from(r.data, 'base64'); }
+  finally { if (!attached) try { wc.debugger.detach(); } catch {} }
 }
 
 // Self-test (developer only): --autosend=<json file> {engine, model, effort, mode, cwd, text} creates a thread, sends the
@@ -577,7 +593,7 @@ async function autosend(file) {
   const shoot = async (name) => {
     for (let i = 0; i < 4; i++) {
       await new Promise((r) => setTimeout(r, 900));
-      try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(outDir, name), img.toPNG()); return; } catch {}
+      try { fs.writeFileSync(path.join(outDir, name), await capturePng(win.webContents)); return; } catch {}
     }
   };
   let shotPerm = false;
@@ -618,7 +634,7 @@ async function autosend(file) {
         await new Promise((r) => setTimeout(r, 1500));
         report.windowTexts = await w.webContents.executeJavaScript('[...document.querySelectorAll(".it .text")].map((x) => x.textContent.trim())');
         report.windowSolo = await w.webContents.executeJavaScript('document.body.classList.contains("solo")');
-        try { const img = await w.webContents.capturePage(); fs.writeFileSync(path.join(outDir, 'selftest_window.png'), img.toPNG()); } catch {}
+        try { fs.writeFileSync(path.join(outDir, 'selftest_window.png'), await capturePng(w.webContents)); } catch {}
       }
       if (job.rewind || job.fork || job.window) fs.writeFileSync(path.join(outDir, 'selftest_report.json'), JSON.stringify(report, null, 1));
       onEventHook = orig; setTimeout(() => app.quit(), 500);
@@ -660,7 +676,7 @@ async function uitest(file) {
   }).toString() + ')(' + JSON.stringify(job) + ')';
   const result = await win.webContents.executeJavaScript(script);
   await new Promise((r) => setTimeout(r, 800));
-  try { const img = await win.webContents.capturePage(); fs.writeFileSync(file.replace(/\.json$/, '.png'), img.toPNG()); } catch {}
+  try { fs.writeFileSync(file.replace(/\.json$/, '.png'), await capturePng(win.webContents)); } catch {}
   fs.writeFileSync(file.replace(/\.json$/, '.result.json'), JSON.stringify(result, null, 1));
   app.quit();
 }

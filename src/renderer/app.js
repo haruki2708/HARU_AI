@@ -30,6 +30,7 @@ function modelName(engine, id) { const m = (S.shared.models[engine] || []).find(
 
 // Line icons (24x24, stroke): drawn here so no icon font or file is needed.
 const ICONS = {
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   plus: 'M12 5v14M5 12h14', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   folder: 'M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
   box: 'M4 7.5 12 3.5l8 4v9l-8 4-8-4zM4 7.5l8 4 8-4M12 11.5v9', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2',
@@ -97,7 +98,11 @@ const NAV = [
   { id: 'new', icon: 'plus', label: 'Luồng mới', run: () => newDraft() },
   { id: 'search', icon: 'search', label: 'Tìm kiếm', run: () => openSearch() },
   { id: 'projects', icon: 'folder', label: 'Dự án', run: () => showPage('projects') },
+  { id: 'artifacts', icon: 'box', label: 'Artifacts', run: () => { ART.list = null; showPage('artifacts'); } },
+  { id: 'scheduled', icon: 'clock', label: 'Việc hẹn giờ', run: () => { TASKS.list = null; showPage('scheduled'); } },
   { id: 'usage', icon: 'chart', label: 'Mức dùng và chi phí', run: () => showPage('usage') },
+  { id: 'plugins', icon: 'plug', label: 'Plugin', run: () => showPage('plugins') },
+  { id: 'connections', icon: 'link', label: 'Kết nối', run: () => showPage('connections') },
   { id: 'more', icon: 'dots', label: 'Thêm', run: (e) => openMoreMenu(e.currentTarget) },
 ];
 function renderNav() {
