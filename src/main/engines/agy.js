@@ -49,17 +49,9 @@ class AgyEngine {
   async _session() {
     await this.hub.ensure();
     const t = this.thread, rpc = this.hub.rpc;
-    // Computer use: AI Desk's MCP server, given to the session (ACP mcpServers). Turning it on or off reloads the session.
-    const mcpServers = [];
-    if (t.computer && this.shared.computerSpec) {
-      const s = this.shared.computerSpec();
-      mcpServers.push({ name: 'aidesk_computer', command: s.command, args: s.args, env: Object.entries(s.env).map(([name, value]) => ({ name, value })) });
-    }
-    if (t.engineSession && this.hub.loaded.has(t.engineSession) && this.loadedComputer === !!t.computer) return t.engineSession;
-    if (t.engineSession) this.hub.loaded.delete(t.engineSession);
-    this.loadedComputer = !!t.computer;
+    if (t.engineSession && this.hub.loaded.has(t.engineSession)) return t.engineSession;
     let id = t.engineSession, r = null;
-    const base = { cwd: t.cwd, mcpServers };
+    const base = { cwd: t.cwd, mcpServers: [] };
     if (id) {
       this.hub.threads.set(id, this);
       try {
@@ -156,18 +148,14 @@ class AgyEngine {
       case 'tool_call': {
         this.textId = null; this.thinkId = null;
         const kind = { execute: 'cmd', edit: 'edit', read: 'read', search: 'search', fetch: 'web', think: 'other', delete: 'edit', move: 'edit' }[u.kind] || 'other';
-        const ct = C.computerTool(u.title) || C.computerTool((u._meta && u._meta.toolName) || '');
-        const title = ct ? C.COMPUTER_TITLE[ct](u.rawInput || {}) : (u.title || u.kind || 'công cụ');
-        this.emit({ t: 'tool', id: u.toolCallId, kind: ct ? 'computer' : kind, title, detail: C.shortJson(u.rawInput || '', 3000), diff: this._diff(u.content) });
+        this.emit({ t: 'tool', id: u.toolCallId, kind, title: u.title || u.kind || 'công cụ', detail: C.shortJson(u.rawInput || '', 3000), diff: this._diff(u.content) });
         if (u.status && u.status !== 'pending' && u.status !== 'in_progress') this.emit({ t: 'tool_update', id: u.toolCallId, status: u.status === 'failed' ? 'error' : 'done', output: this._text(u.content) });
         return;
       }
       case 'tool_call_update': {
         const status = u.status === 'completed' ? 'done' : (u.status === 'failed' ? 'error' : undefined);
         const out = this._text(u.content) || (u.rawOutput !== undefined ? C.shortJson(u.rawOutput, 20000) : undefined);
-        // Keep AI Desk's own title for its computer tools (Antigravity's is "Run mcp_aidesk_computer_click").
-        const title = u.title && !C.computerTool(u.title) ? u.title : undefined;
-        this.emit({ t: 'tool_update', id: u.toolCallId, status, title, output: out || undefined, diff: this._diff(u.content) });
+        this.emit({ t: 'tool_update', id: u.toolCallId, status, title: u.title, output: out || undefined, diff: this._diff(u.content) });
         return;
       }
       case 'plan': return this.emit({ t: 'plan', entries: (u.entries || []).map((e) => ({ text: e.content, status: e.status })) });
@@ -181,7 +169,7 @@ class AgyEngine {
   }
   _text(content) {
     if (!Array.isArray(content)) return '';
-    return content.map((c) => c.type === 'content' && c.content && c.content.type === 'text' ? c.content.text : c.type === 'content' && c.content && c.content.type === 'image' ? '[ảnh]' : (c.type === 'terminal' ? '[terminal]' : '')).filter(Boolean).join('\n');
+    return content.map((c) => c.type === 'content' && c.content && c.content.type === 'text' ? c.content.text : (c.type === 'terminal' ? '[terminal]' : '')).filter(Boolean).join('\n');
   }
   _diff(content) {
     if (!Array.isArray(content)) return null;

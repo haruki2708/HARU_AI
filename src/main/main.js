@@ -1,5 +1,5 @@
 // AI Desk main process: window, thread storage, and the three engines (Claude Code, Codex, Antigravity).
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -45,22 +45,6 @@ const shared = {
     this.usageTimers[engine] = setTimeout(() => fetchUsage(engine), 4000);
   },
 };
-// Computer use: how an engine starts AI Desk's MCP server. Outside the asar archive (asarUnpack), so the engines'
-// processes can run it; Electron's own binary runs it as Node.
-const MCP_DIR = path.join(__dirname, '..', 'mcp').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
-shared.computerSpec = () => ({
-  command: process.execPath,
-  args: [path.join(MCP_DIR, 'computer.js')],
-  env: Object.assign({ ELECTRON_RUN_AS_NODE: '1', AIDESK_PID: String(process.pid), AIDESK_HELPER: path.join(MCP_DIR, 'desk_input.exe'), AIDESK_SHOTS: path.join(DATA, 'shots') },
-    process.env.AIDESK_ONLY_PID ? { AIDESK_ONLY_PID: process.env.AIDESK_ONLY_PID } : {}),
-});
-const STOP_KEY = 'Control+Alt+End';
-function stopAll() {
-  let n = 0;
-  for (const [id, e] of engines) { const t = threads.get(id); if (e.busy || (t && t.state === 'running')) { try { e.interrupt(); n++; } catch {} } }
-  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
-  send('toast', n ? 'Đã dừng ' + n + ' luồng (' + STOP_KEY + ')' : 'Không có luồng nào đang chạy');
-}
 const hubs = { codex: new CodexHub(settings, shared), agy: new AgyHub(settings, shared) };
 const lastActive = { codex: 0, agy: 0 };
 
@@ -88,7 +72,7 @@ function saveThread(t, now) {
   if (now) write(); else saveTimers.set(t.id, setTimeout(write, 800));
 }
 function summary(t) {
-  return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned, computer: !!t.computer, chrome: !!t.chrome,
+  return { id: t.id, title: t.title, engine: t.engine, model: t.model, effort: t.effort, mode: t.mode, cwd: t.cwd, pinned: !!t.pinned, chrome: !!t.chrome,
     updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
 }
 function publicShared() {
@@ -127,8 +111,6 @@ function onEvent(t, ev) {
     send('thread:meta', summary(t));
     return;
   }
-  // Computer use minimizes AI Desk while the model works on the screen (desk_input.exe); come back when needed.
-  if (t.computer && (ev.t === 'permission' || ev.t === 'turn_done') && win && !win.isDestroyed() && win.isMinimized()) { win.restore(); if (ev.t === 'permission') win.focus(); }
   if (ev.t === 'permission') { t.attention = true; notify(t, 'Đang chờ bạn cho phép: ' + ev.title); }
   if (ev.t === 'permission_done') t.attention = (t.items || []).some((i) => i.k === 'perm' && !i.choice && i.reqId !== ev.reqId);
   Reduce.apply(t, ev);
@@ -202,7 +184,7 @@ function publicSettings() { return { paths: settings.paths, folders: settings.fo
 ipcMain.handle('thread:get', (_e, id) => threads.get(id) || null);
 ipcMain.handle('thread:create', (_e, opts) => {
   const now = Date.now();
-  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, computer: !!opts.computer, chrome: !!opts.chrome && opts.engine === 'claude',
+  const t = { id: crypto.randomUUID(), title: '', engine: opts.engine, model: opts.model || '', effort: opts.effort || '', mode: opts.mode || 'ask', cwd: opts.cwd, chrome: !!opts.chrome && opts.engine === 'claude',
     createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t);
   if (!settings.folders.includes(opts.cwd)) settings.folders.unshift(opts.cwd);
@@ -213,7 +195,7 @@ ipcMain.handle('thread:create', (_e, opts) => {
 });
 ipcMain.handle('thread:update', (_e, id, patch) => {
   const t = threads.get(id); if (!t) return null;
-  for (const k of ['title', 'model', 'effort', 'mode', 'pinned', 'computer', 'chrome']) if (patch[k] !== undefined) t[k] = patch[k];
+  for (const k of ['title', 'model', 'effort', 'mode', 'pinned', 'chrome']) if (patch[k] !== undefined) t[k] = patch[k];
   if (patch.title !== undefined) t.titleSet = true;
   if (patch.model !== undefined) settings.defaults.models[t.engine] = patch.model;
   if (patch.effort !== undefined && patch.effort) settings.defaults.efforts[t.engine] = patch.effort;
@@ -265,7 +247,6 @@ ipcMain.handle('open', (_e, target) => {
 });
 ipcMain.handle('models:refresh', (_e, engine) => refreshModels(engine));
 ipcMain.handle('usage:get', (_e, engine) => fetchUsage(engine));
-ipcMain.handle('stop:all', () => stopAll());
 ipcMain.handle('terminal', (_e, engine, kind) => openTerminal(engine, kind));
 ipcMain.handle('settings:paths', (_e, paths) => {
   for (const k of ['claude', 'codex', 'agy']) if (paths[k] !== undefined) settings.paths[k] = paths[k];
@@ -302,7 +283,7 @@ async function autosend(file) {
   const job = JSON.parse(fs.readFileSync(file, 'utf8'));
   const now = Date.now();
   // job.thread: continue an existing thread (tests resuming a session after a restart).
-  const t = job.thread ? threads.get(job.thread) : { id: 'selftest-' + now, title: '', engine: job.engine, model: job.model || '', effort: job.effort || '', mode: job.mode || 'ask', cwd: job.cwd, computer: !!job.computer, chrome: !!job.chrome, createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
+  const t = job.thread ? threads.get(job.thread) : { id: 'selftest-' + now, title: '', engine: job.engine, model: job.model || '', effort: job.effort || '', mode: job.mode || 'ask', cwd: job.cwd, createdAt: now, updatedAt: now, items: [], engineSession: null, state: 'idle' };
   threads.set(t.id, t); saveThread(t, true);
   send('debug:open', t.id);
   await new Promise((r) => setTimeout(r, 800));
@@ -378,8 +359,6 @@ else {
       try { shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'update' : 'create', { target: process.execPath, appUserModelId: 'local.aidesk', description: 'Claude Code, Codex, Antigravity trong một cửa sổ' }); } catch {}
     }
     createWindow();
-    try { globalShortcut.register(STOP_KEY, stopAll); } catch {}
-    console.log('stop key ' + STOP_KEY + ' registered: ' + globalShortcut.isRegistered(STOP_KEY));
     setInterval(sweep, 60 * 1000);
     setTimeout(refreshClaudeModels, 2500); // model list and account from the CLI's handshake: no model call, no usage
     const auto = process.argv.find((x) => x.startsWith('--autosend='));
@@ -396,7 +375,6 @@ else {
     if (ui) win.webContents.once('did-finish-load', () => setTimeout(() => uitest(ui.slice(9)), 2500));
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch {} });
   app.on('before-quit', () => {
     for (const t of threads.values()) saveThread(t, true);
     for (const e of engines.values()) { try { e.dispose(); } catch {} }

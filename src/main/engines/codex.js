@@ -73,11 +73,7 @@ class CodexEngine {
     await this.hub.ensure();
     const t = this.thread;
     const opts = Object.assign({ cwd: t.cwd, model: t.model || null }, POLICY[t.mode] || POLICY.ask);
-    // Computer use: AI Desk's MCP server, added through the thread's config (mcp_servers in config.toml terms).
-    if (t.computer && this.shared.computerSpec) opts.config = { mcp_servers: { aidesk_computer: this.shared.computerSpec() } };
-    // Turning computer use on or off reloads the thread with the new config.
-    if (t.engineSession && this.hub.loaded.has(t.engineSession) && this.loadedComputer === !!t.computer) return t.engineSession;
-    this.loadedComputer = !!t.computer;
+    if (t.engineSession && this.hub.loaded.has(t.engineSession)) return t.engineSession;
     let id = t.engineSession;
     if (id) {
       try { await this.hub.rpc.request('thread/resume', Object.assign({ threadId: id }, opts)); }
@@ -172,13 +168,9 @@ class CodexEngine {
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'edit', title: 'Sửa ' + title, diff });
         return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'completed' ? 'done' : (item.status === 'inProgress' ? 'running' : 'error'), diff });
       }
-      case 'mcpToolCall': {
-        const ct = C.computerTool(item.server + '__' + item.tool);
-        const head = ct ? { kind: 'computer', title: C.COMPUTER_TITLE[ct](item.arguments || {}) } : { kind: 'other', title: item.server + ' · ' + item.tool };
-        if (!done) return this.emit({ t: 'tool', id: item.id, kind: head.kind, title: head.title, detail: C.shortJson(item.arguments) });
-        const content = item.result && Array.isArray(item.result.content) ? item.result.content.map((c) => c.type === 'text' ? c.text : '[' + (c.type === 'image' ? 'ảnh' : c.type) + ']').join('\n') : C.shortJson(item.result || item.error || '');
-        return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'failed' ? 'error' : 'done', output: content });
-      }
+      case 'mcpToolCall':
+        if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'other', title: item.server + ' · ' + item.tool, detail: C.shortJson(item.arguments) });
+        return this.emit({ t: 'tool_update', id: item.id, status: item.status === 'failed' ? 'error' : 'done', output: C.shortJson(item.result || item.error || '') });
       case 'webSearch':
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'web', title: 'Tìm trên web: ' + (item.query || '') });
         return this.emit({ t: 'tool_update', id: item.id, status: 'done', title: 'Tìm trên web: ' + (item.query || '') });
