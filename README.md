@@ -77,4 +77,4 @@ Kết nối claude.ai (Gmail, Drive, Notion, GitHub…), MCP, plugin, skill, CLA
 - Đóng gói lại: `dong_goi.cmd`
 - Thử một bộ điều khiển không cần cửa sổ: `node tests/engine_smoke.js <claude|codex|agy> <model> <effort> "<việc>"`
 - Tự thử trong app (cho người phát triển): thêm `--test-data=<thư mục>` để bài thử dùng dữ liệu riêng (không đụng luồng thật, chạy được cả khi HARU AI đang mở); `npx electron . --autosend=<job.json>` (xem `autosend` trong `main.js`); `AIDESK_TRACE=<file>` ghi mọi dòng trao đổi với công cụ.
-- `probes/`: bản ghi dò giao thức (`codex_schema`, `codex_ts` sinh từ `codex app-server generate-*`).
+- `probes/` (chỉ có trên máy phát triển, không có trong repo): script dò giao thức và bản mô tả giao thức Codex (`codex_schema`, `codex_ts` sinh từ `codex app-server generate-*`).
