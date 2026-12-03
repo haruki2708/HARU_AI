@@ -15,7 +15,7 @@ function ago(t) {
   if (s < 60) return 'vừa xong'; if (s < 3600) return Math.floor(s / 60) + ' phút'; if (s < 86400) return Math.floor(s / 3600) + ' giờ'; return Math.floor(s / 86400) + ' ngày';
 }
 function secs(ms) { const s = Math.round(ms / 1000); return s < 60 ? s + ' giây' : Math.floor(s / 60) + ' phút ' + (s % 60) + ' giây'; }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), 2600); }
+function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), ms || 2600); }
 marked.use({ gfm: true, breaks: true, renderer: { html(token) { return esc(token.text || token.raw || ''); } } });
 function md(text) { try { return marked.parse(text || ''); } catch { return esc(text || ''); } }
 function modelName(engine, id) { const m = (S.shared.models[engine] || []).find((x) => x.id === id); return m ? m.name : (id || 'mặc định'); }
@@ -536,6 +536,10 @@ const APP_COMMANDS = [
     desk.invoke('thread:update', S.current.id, { title: a });
   } },
   { name: 'pin', description: 'Ghim hoặc bỏ ghim luồng', run: () => { if (!S.current.draft) $('pinBtn').click(); } },
+  { name: 'status', description: 'Thông tin luồng: công cụ, model, mức suy nghĩ, chế độ, thư mục, phiên, tài khoản', run: () => {
+    const t = S.current; const acc = (S.shared.accounts || {})[t.engine] || '';
+    toast([ENGINE_NAME[t.engine] + (acc ? ' · ' + acc : ''), 'Model: ' + (t.model || 'mặc định') + (t.effort ? ' · suy nghĩ ' + (EFF[t.effort] || t.effort) : ''), 'Chế độ: ' + (MODE_NAME[t.mode] || t.mode), 'Thư mục: ' + (t.cwd || ''), 'Phiên: ' + (t.engineSession || 'chưa có')].join(String.fromCharCode(10)), 9000);
+  } },
   { name: 'fork', description: 'Tách nhánh: bản sao luồng này để thử hướng khác (luồng gốc giữ nguyên)', run: () => forkThread() },
   { name: 'rewind', description: 'Claude: đưa file về như trước tin nhắn gần nhất (hoặc bấm ↶ dưới một tin nhắn)', run: () => {
     if (S.current.engine !== 'claude') return toast('Hoàn tác file chỉ có với Claude Code.');

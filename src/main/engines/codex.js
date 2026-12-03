@@ -16,6 +16,19 @@ const POLICY = {
 // turn/start takes the approval fields but not `sandbox` (that one is per thread).
 function turnPolicy(mode) { const p = POLICY[mode] || POLICY.ask; return { approvalPolicy: p.approvalPolicy, approvalsReviewer: p.approvalsReviewer }; }
 
+// The app server has no slash commands of its own: AI Desk turns these into the matching requests, like Codex's
+// terminal does. Skills from skills/list are added after them.
+const CODEX_COMMANDS = [
+  { name: 'review', hint: '[điều cần xem]', description: 'Codex xem lại các thay đổi chưa commit (hoặc theo yêu cầu bạn ghi thêm) và báo lỗi' },
+  { name: 'compact', description: 'Tóm gọn cuộc trò chuyện để giải phóng ngữ cảnh' },
+  { name: 'init', description: 'Tạo file AGENTS.md: hướng dẫn cho Codex về dự án này' },
+  { name: 'diff', description: 'Xem thay đổi git trong thư mục (git diff, kể cả file mới)' },
+];
+const INIT_PROMPT = 'Generate a file named AGENTS.md that serves as a contributor guide for this repository. Look at the project first ' +
+  '(structure, build and test commands, code style, naming, tests, commit and pull request conventions) and write concise, ' +
+  'specific instructions for an AI coding agent working here. Keep it under about 400 words, use Markdown headings, and do not ' +
+  'invent commands that the project does not have. If AGENTS.md already exists, improve it instead of replacing what is still right.';
+
 class CodexHub {
   constructor(settings, shared) { this.settings = settings; this.shared = shared; this.rpc = null; this.ready = null; this.threads = new Map(); this.loaded = new Set(); }
   _launch() {
@@ -45,6 +58,7 @@ class CodexHub {
         const list = (r && r.data || []).filter((m) => !m.hidden).map((m) => ({ id: m.id, name: m.displayName || m.id, efforts: (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort), isDefault: m.isDefault }));
         if (list.length) this.shared.setModels('codex', list);
       }).catch(() => {});
+      this.shared.setCommands('codex', CODEX_COMMANDS.concat(this.skills || []));
       rpc.request('account/read', {}).then((r) => {
         const a = r && (r.account || r);
         if (a) this.shared.setAccount('codex', [a.type || a.authMode, a.planType, a.email].filter(Boolean).join(' · ') || 'đã đăng nhập');
@@ -91,7 +105,20 @@ class CodexEngine {
     }
     this.hub.loaded.add(id);
     this.hub.threads.set(id, this);
+    this._loadSkills();
     return id;
+  }
+  // Skills of this folder become slash commands (sent as a `skill` input, as Codex's terminal does).
+  _loadSkills() {
+    const cwd = this.thread.cwd;
+    if (this.hub.skillsCwd === cwd) return;
+    this.hub.skillsCwd = cwd;
+    this.hub.rpc.request('skills/list', { cwds: [cwd] }).then((r) => {
+      const skills = [];
+      for (const e of (r && r.data) || []) for (const s of e.skills || []) if (s.enabled) skills.push({ name: s.name, description: 'Skill: ' + (s.shortDescription || s.description || ''), path: s.path });
+      this.hub.skills = skills;
+      this.shared.setCommands('codex', CODEX_COMMANDS.concat(skills));
+    }).catch(() => {});
   }
   _input(text, files) {
     const { images, others } = C.splitFiles(files);
@@ -100,6 +127,24 @@ class CodexEngine {
     return input;
   }
   async send({ text, files }) {
+    const cmd = /^\/(\S+)\s*([\s\S]*)$/.exec(String(text || '').trim());
+    if (cmd && !this.busy) {
+      const name = cmd[1], args = cmd[2].trim();
+      if (name === 'review') return this._run(async (threadId) => {
+        const r = await this.hub.rpc.request('review/start', { threadId, target: args ? { type: 'custom', instructions: args } : { type: 'uncommittedChanges' }, delivery: 'inline' });
+        this.turnId = r.turn && r.turn.id;
+      });
+      if (name === 'compact') return this._run(async (threadId) => { await this.hub.rpc.request('thread/compact/start', { threadId }); });
+      if (name === 'diff') return this.shell('git --no-pager status --short; git --no-pager diff; git --no-pager diff --cached');
+      if (name === 'init') return this.send({ text: INIT_PROMPT + (args ? '\n\n' + args : ''), files });
+      const skill = (this.hub.skills || []).find((s) => s.name === name);
+      if (skill) return this._run(async (threadId) => {
+        const input = [{ type: 'skill', name: skill.name, path: skill.path }].concat(this._input(args || 'Dùng skill ' + skill.name + '.', files));
+        const t = this.thread;
+        const r = await this.hub.rpc.request('turn/start', Object.assign({ threadId, input, model: t.model || null, effort: t.effort || null, cwd: t.cwd }, turnPolicy(t.mode)));
+        this.turnId = r.turn && r.turn.id;
+      });
+    }
     const input = this._input(text, files);
     try {
       const threadId = await this._thread();
@@ -115,10 +160,22 @@ class CodexEngine {
       this.emit({ t: 'status', state: 'idle' });
     }
   }
+  // Starts something that runs as a turn (review, compaction, a skill, a shell command): turn/started and
+  // turn/completed then drive the status like a normal message.
+  async _run(start) {
+    try {
+      const threadId = await this._thread();
+      this.busy = true; this.turnStart = Date.now(); this.emit({ t: 'status', state: 'running' });
+      await start(threadId);
+    } catch (e) {
+      this.busy = false;
+      this.emit({ t: 'turn_done', ms: C.ms(this.turnStart || Date.now()), error: 'Codex: ' + e.message });
+      this.emit({ t: 'status', state: 'idle' });
+    }
+  }
   // A "!" command: Codex runs it in the thread and keeps the output in its context.
-  async shell(command) {
-    const threadId = await this._thread();
-    await this.hub.rpc.request('thread/shellCommand', { threadId, command, timeoutMs: 5 * 60 * 1000 });
+  shell(command) {
+    return this._run(async (threadId) => { await this.hub.rpc.request('thread/shellCommand', { threadId, command, timeoutMs: 5 * 60 * 1000 }); });
   }
   interrupt() { if (this.busy && this.turnId && this.hub.rpc) this.hub.rpc.request('turn/interrupt', { threadId: this.thread.engineSession, turnId: this.turnId }).catch(() => {}); }
   answer(reqId, optionId) {
@@ -157,6 +214,7 @@ class CodexEngine {
       case 'item/commandExecution/outputDelta': return this.emit({ t: 'tool_update', id: p.itemId, append: p.delta || '' });
       case 'thread/name/updated': return p.name && this.emit({ t: 'title', text: p.name });
       case 'error': if (!p.willRetry) this.emit({ t: 'error', message: 'Codex: ' + (p.error && p.error.message || 'lỗi') }); return;
+      case 'turn/started': if (p.turn && p.turn.id) this.turnId = p.turn.id; return;
       case 'turn/completed': {
         const turn = p.turn || {};
         this.busy = false; this.turnId = null;
@@ -187,7 +245,10 @@ class CodexEngine {
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'web', title: 'Tìm trên web: ' + (item.query || '') });
         return this.emit({ t: 'tool_update', id: item.id, status: 'done', title: 'Tìm trên web: ' + (item.query || '') });
       case 'plan': if (done && item.text) this.emit({ t: 'plan', entries: item.text.split('\n').filter(Boolean).map((x) => ({ text: x, status: '' })) }); return;
-      case 'userMessage': case 'contextCompaction': return;
+      case 'userMessage': return;
+      case 'contextCompaction': if (done) this.emit({ t: 'notice', message: 'Codex đã tóm gọn cuộc trò chuyện.' }); return;
+      case 'enteredReviewMode': if (!done) this.emit({ t: 'notice', message: 'Codex đang xem lại thay đổi…' }); return;
+      case 'exitedReviewMode': if (done && item.review) this.emit({ t: 'text_done', id: item.id, text: item.review }); return;
       default:
         if (!done) return this.emit({ t: 'tool', id: item.id, kind: 'other', title: item.type });
         return this.emit({ t: 'tool_update', id: item.id, status: 'done' });
@@ -195,4 +256,4 @@ class CodexEngine {
   }
 }
 
-module.exports = { CodexHub, CodexEngine };
+module.exports = { CodexHub, CodexEngine, CODEX_COMMANDS };

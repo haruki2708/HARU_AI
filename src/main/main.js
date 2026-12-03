@@ -7,13 +7,17 @@ const { spawn, execFile } = require('node:child_process');
 const Reduce = require('../shared/reduce');
 const { detect } = require('./paths');
 const { ClaudeEngine, CLAUDE_FALLBACK_MODELS } = require('./engines/claude');
-const { CodexHub, CodexEngine } = require('./engines/codex');
+const { CodexHub, CodexEngine, CODEX_COMMANDS } = require('./engines/codex');
 const { AgyHub, AgyEngine, AGY_FALLBACK_COMMANDS } = require('./engines/agy');
 const Usage = require('./usage');
 const Sessions = require('./sessions');
 const { JsonlProcess } = require('./engines/proc');
 
 const IDLE_MS = 10 * 60 * 1000;
+// Self-tests (developer only): --test-data=<folder> keeps their threads and settings apart from the owner's and lets them
+// run while the owner's AI Desk is open.
+const TEST_DATA = (process.argv.find((a) => a.startsWith('--test-data=')) || '').slice(12);
+if (TEST_DATA) app.setPath('userData', TEST_DATA);
 const DATA = app.getPath('userData');
 const THREADS = path.join(DATA, 'threads');
 const PASTE = path.join(DATA, 'paste');
@@ -77,7 +81,7 @@ function summary(t) {
     updatedAt: t.updatedAt, createdAt: t.createdAt, state: t.state || 'idle', attention: !!t.attention, count: (t.items || []).length };
 }
 function publicShared() {
-  return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), commands: Object.assign({ claude: [], agy: AGY_FALLBACK_COMMANDS }, shared.commands),
+  return { models: Object.assign({ claude: CLAUDE_FALLBACK_MODELS }, shared.models), commands: Object.assign({ claude: [], agy: AGY_FALLBACK_COMMANDS, codex: CODEX_COMMANDS }, shared.commands),
     accounts: shared.accounts, usage: shared.usage };
 }
 async function fetchUsage(engine) {
@@ -190,7 +194,7 @@ async function runShell(t, command) {
   const start = Date.now();
   onEvent(t, { t: 'user', text: '!' + command, files: [], at: start, shell: true });
   if (t.engine === 'codex') {
-    try { await engineFor(t).shell(command); } catch (e) { onEvent(t, { t: 'error', message: 'Codex: ' + e.message }); }
+    engineFor(t).shell(command);
     return;
   }
   const id = 'sh-' + start;
@@ -508,7 +512,7 @@ async function uitest(file) {
 }
 
 app.setAppUserModelId('local.aidesk');
-if (!app.requestSingleInstanceLock() && !process.argv.some((a) => a.startsWith('--shot='))) app.quit();
+if (!TEST_DATA && !app.requestSingleInstanceLock() && !process.argv.some((a) => a.startsWith('--shot='))) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
