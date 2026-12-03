@@ -23,7 +23,7 @@ Mỗi công cụ dùng tài khoản đã đăng nhập sẵn của nó. **Tài k
 
 ## Không có (so với app Claude)
 
-Artifacts, kết nối Gmail/Drive… của claude.ai, việc hẹn giờ trên đám mây, chia đôi màn hình, hộp chọn câu trả lời (thay bằng gõ chữ). MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
+Artifacts (trang web chia sẻ), điều khiển Chrome của Claude, chia đôi màn hình, hộp chọn câu trả lời (thay bằng gõ chữ). Kết nối claude.ai (Gmail, Drive, Notion, GitHub…), MCP, plugin, skill, CLAUDE.md của từng công cụ vẫn có hiệu lực: Claude Code nạp chúng như khi chạy trong terminal. Việc gì app chưa làm được: **Mở terminal** trong bảng cài đặt.
 
 ## Cách chạy bên trong
 
