@@ -46,7 +46,10 @@ function prettyCommand(cmd) {
 // HARU AI's browser tools (src/mcp/browser.js), whatever prefix the engine adds (mcp__aidesk_browser__click…).
 const BROWSER_TITLE = {
   navigate: (a) => T('Trình duyệt: mở {0}', a.url || ''), read_page: () => T('Trình duyệt: đọc trang'), click: (a) => T('Trình duyệt: bấm [{0}]', a.ref),
-  type: (a) => T('Trình duyệt: gõ "{0}"', String(a.text || '').slice(0, 50)), press_key: (a) => T('Trình duyệt: nhấn {0}', a.key || ''),
+  click_at: (a) => T('Trình duyệt: bấm ({0}, {1})', Math.round(a.x || 0), Math.round(a.y || 0)),
+  type: (a) => T('Trình duyệt: gõ "{0}"', String(a.text || '').slice(0, 50)),
+  upload_file: (a) => T('Trình duyệt: tải lên {0} tệp', Array.isArray(a.files) ? a.files.length : 1),
+  press_key: (a) => T('Trình duyệt: nhấn {0}', a.key || ''),
   scroll: (a) => T('Trình duyệt: cuộn {0}', a.direction === 'up' ? T('lên') : T('xuống')), back: () => T('Trình duyệt: quay lại'), screenshot: () => T('Trình duyệt: chụp trang'),
 };
 function browserTool(name) {
